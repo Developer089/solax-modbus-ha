@@ -1,0 +1,651 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Připojení k hybridnímu střídači SolaX",
+        "description": "Hodnoty se ověřují dříve, než se dostanou do Home Assistantu, takže špičky, propady a poškozené rámce nekončí ve statistikách. Se střídačem má komunikovat vždy jen jeden Modbus klient.",
+        "data": {
+          "host": "Adresa",
+          "port": "Port",
+          "framing": "Rámcování",
+          "unit": "Modbus adresa (unit ID)",
+          "generation": "Generace střídače",
+          "phases": "Fáze"
+        },
+        "data_description": {
+          "host": "IP adresa nebo název Pocket WiFi/LAN donglu nebo převodníku RS485 na Ethernet.",
+          "port": "Obvykle 502.",
+          "framing": "Modbus TCP pro dongle; RTU přes TCP pro transparentní převodník RS485.",
+          "unit": "Modbus adresa střídače (1, pokud nebyla na střídači změněna).",
+          "generation": "Ponechte automatickou detekci; model se pozná podle sériového čísla.",
+          "phases": "Použije se jen při ruční volbě generace."
+        }
+      },
+      "reconfigure": {
+        "title": "Změna připojení",
+        "data": {
+          "host": "Adresa",
+          "port": "Port",
+          "framing": "Rámcování",
+          "unit": "Modbus adresa (unit ID)",
+          "generation": "Generace střídače",
+          "phases": "Fáze"
+        },
+        "data_description": {
+          "host": "IP adresa nebo název Pocket WiFi/LAN donglu nebo převodníku RS485 na Ethernet.",
+          "port": "Obvykle 502.",
+          "framing": "Modbus TCP pro dongle; RTU přes TCP pro transparentní převodník RS485.",
+          "unit": "Modbus adresa střídače (1, pokud nebyla na střídači změněna).",
+          "generation": "Ponechte automatickou detekci; model se pozná podle sériového čísla.",
+          "phases": "Použije se jen při ruční volbě generace."
+        }
+      },
+      "legacy": {
+        "title": "Nalezena integrace SolaX Modbus",
+        "description": "Je nastavená komunitní integrace SolaX Modbus. Převzetí přesune entity zvoleného záznamu do této integrace se stejnými ID entit, historií a statistikami, takže dashboardy, energetický panel i automatizace fungují dál. Nejdřív ten záznam zakažte: dva Modbus klienti na jednom střídači se navzájem ruší. Odebráním této integrace se entity vrátí zpět.",
+        "data": {
+          "take_over": "Převzít entity záznamu",
+          "controls_enabled": "Zapnout ovládání střídače"
+        },
+        "data_description": {
+          "take_over": "Volba „—“ znamená začít s novými entitami.",
+          "controls_enabled": "Výběry, čísla, přepínače a časy, které zapisují nastavení do střídače. Vypnuto: integrace jen čte."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Nelze se připojit ke střídači. Zkontrolujte adresu, port, rámcování a unit ID a že není připojený jiný Modbus klient.",
+      "unsupported_model": "Střídač odpověděl, ale jeho sériové číslo patří modelu, který tato integrace nepodporuje (síťové střídače bez baterie mají jinou mapu registrů). Generaci volte ručně, jen pokud si jste jistí.",
+      "unknown": "Neočekávaná chyba.",
+      "legacy_entry_loaded": "Nejdřív zakažte záznam SolaX Modbus; stále komunikuje se střídačem."
+    },
+    "abort": {
+      "already_configured": "Tento střídač už je nastavený.",
+      "reconfigure_successful": "Připojení bylo změněno.",
+      "unique_id_mismatch": "Na této adrese odpovídá jiný střídač."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Možnosti SolaX Hybrid Modbus",
+        "data": {
+          "scan_interval": "Interval čtení",
+          "timeout": "Časový limit dotazu",
+          "retries": "Opakování",
+          "filter_enabled": "Filtrovat neplatné hodnoty",
+          "strictness": "Přísnost filtru",
+          "midnight_window": "Okno kolem půlnoci pro denní nulování",
+          "rated_power": "Jmenovitý výkon (0 = automaticky)",
+          "grid_max_power": "Limit přípojky (0 = automaticky)",
+          "grace_period": "Doba tolerance výpadku",
+          "zero_power_when_offline": "Hlásit 0 W, když střídač neodpovídá",
+          "controls_enabled": "Ovládání střídače (zapisuje nastavení)"
+        },
+        "data_description": {
+          "scan_interval": "Sekundy mezi čteními (5–300).",
+          "timeout": "Kolik sekund čekat na jednu odpověď střídače.",
+          "retries": "Kolikrát se neúspěšný dotaz zopakuje.",
+          "filter_enabled": "Vypnuto: odstraní se jen hodnoty „žádná data“.",
+          "strictness": "Přísnější nastavení potřebuje víc potvrzujících čtení, než přijme neobvyklý skok.",
+          "midnight_window": "Minuty kolem místní půlnoci, kdy se smí denní čítače vynulovat.",
+          "rated_power": "kW. Pro meze věrohodnosti. 0 = přečíst ze střídače.",
+          "grid_max_power": "kW. Maximální odběr/dodávka. 0 = 4 × jmenovitý výkon, nejméně 50 kW.",
+          "grace_period": "Kolik sekund zůstanou poslední hodnoty dostupné, když střídač přestane odpovídat. Nejméně dvojnásobek intervalu čtení. Čítače energie si poslední hodnotu drží vždy.",
+          "zero_power_when_offline": "Senzory výkonu FV, AC a zálohy ukážou po uplynutí tolerance 0 W místo nedostupné.",
+          "controls_enabled": "Výchozí vypnuto: integrace jen čte. Nastavení se zapíše jen na váš pokyn nebo pokyn automatizace, jen když se liší od hodnoty ve střídači, nejvýše 12× za hodinu, a zpětně se ověří."
+        }
+      }
+    },
+    "error": {
+      "grace_too_short": "Doba tolerance musí být aspoň dvojnásobek intervalu čtení."
+    }
+  },
+  "selector": {
+    "framing": {
+      "options": {
+        "tcp": "Modbus TCP",
+        "rtu_over_tcp": "RTU přes TCP (transparentní převodník)"
+      }
+    },
+    "generation": {
+      "options": {
+        "auto": "Automaticky",
+        "g2": "Gen2",
+        "g3": "Gen3",
+        "g4": "Gen4",
+        "g5": "Gen5 (X1-IES, X3-IES, X3-Ultra)",
+        "g6": "Gen6"
+      }
+    },
+    "phases": {
+      "options": {
+        "x1": "Jednofázový (X1)",
+        "x3": "Třífázový (X3)"
+      }
+    },
+    "strictness": {
+      "options": {
+        "relaxed": "Mírná",
+        "normal": "Běžná",
+        "strict": "Přísná"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "inverter_voltage": {
+        "name": "Napětí střídače"
+      },
+      "inverter_current": {
+        "name": "Proud střídače"
+      },
+      "inverter_power": {
+        "name": "Výkon střídače"
+      },
+      "inverter_frequency": {
+        "name": "Frekvence střídače"
+      },
+      "inverter_temperature": {
+        "name": "Teplota střídače"
+      },
+      "run_mode": {
+        "name": "Provozní stav",
+        "state": {
+          "waiting": "Čekání",
+          "checking": "Kontrola",
+          "normal": "Normální provoz",
+          "fault": "Porucha",
+          "permanent_fault": "Trvalá porucha",
+          "update": "Aktualizace",
+          "off_grid_waiting": "Čekání na ostrovní provoz",
+          "off_grid": "Ostrovní provoz",
+          "self_test": "Autotest",
+          "idle": "Nečinný",
+          "standby": "Pohotovost",
+          "unknown": "Neznámý"
+        }
+      },
+      "battery_voltage_charge": {
+        "name": "Napětí baterie"
+      },
+      "battery_current_charge": {
+        "name": "Proud baterie"
+      },
+      "battery_1_voltage_charge": {
+        "name": "Napětí baterie 1"
+      },
+      "battery_1_current_charge": {
+        "name": "Proud baterie 1"
+      },
+      "battery_power_charge": {
+        "name": "Výkon baterie"
+      },
+      "bms_connect_state": {
+        "name": "Spojení s BMS",
+        "state": {
+          "connected": "Připojeno",
+          "disconnected": "Odpojeno",
+          "unknown": "Neznámý"
+        }
+      },
+      "battery_temperature": {
+        "name": "Teplota baterie"
+      },
+      "bdc_status": {
+        "name": "Stav bateriového měniče",
+        "state": {
+          "charge": "Nabíjení",
+          "discharge": "Vybíjení",
+          "stop": "Zastaveno",
+          "unknown": "Neznámý"
+        }
+      },
+      "grid_status": {
+        "name": "Stav sítě",
+        "state": {
+          "on_grid": "Připojeno k síti",
+          "off_grid": "Mimo síť",
+          "unknown": "Neznámý"
+        }
+      },
+      "battery_capacity": {
+        "name": "Nabití baterie"
+      },
+      "battery_output_energy_total": {
+        "name": "Vybití baterie celkem"
+      },
+      "battery_output_energy_today": {
+        "name": "Vybití baterie dnes"
+      },
+      "battery_input_energy_total": {
+        "name": "Nabití baterie celkem"
+      },
+      "battery_input_energy_today": {
+        "name": "Nabití baterie dnes"
+      },
+      "bms_charge_max_current": {
+        "name": "Limit nabíjecího proudu BMS"
+      },
+      "bms_discharge_max_current": {
+        "name": "Limit vybíjecího proudu BMS"
+      },
+      "ongrid_power_total": {
+        "name": "Výkon do sítě (on-grid)"
+      },
+      "offgrid_power_total": {
+        "name": "Výkon záložního výstupu"
+      },
+      "measured_power": {
+        "name": "Výkon sítě"
+      },
+      "grid_export_total": {
+        "name": "Dodávka do sítě celkem"
+      },
+      "grid_import_total": {
+        "name": "Odběr ze sítě celkem"
+      },
+      "eps_voltage": {
+        "name": "Napětí EPS"
+      },
+      "eps_current": {
+        "name": "Proud EPS"
+      },
+      "eps_power": {
+        "name": "Zdánlivý výkon EPS"
+      },
+      "eps_frequency": {
+        "name": "Frekvence EPS"
+      },
+      "today_s_yield": {
+        "name": "Výroba střídače dnes"
+      },
+      "total_yield": {
+        "name": "Výroba střídače celkem"
+      },
+      "today_s_solar_energy": {
+        "name": "Energie z FV dnes"
+      },
+      "total_solar_energy": {
+        "name": "Energie z FV celkem"
+      },
+      "lock_state": {
+        "name": "Zámek nastavení",
+        "state": {
+          "locked": "Zamčeno",
+          "unlocked": "Odemčeno",
+          "unlocked_advanced": "Odemčeno (rozšířené)",
+          "unknown": "Neznámý"
+        }
+      },
+      "bus_volt": {
+        "name": "Napětí DC sběrnice"
+      },
+      "measured_power_l1": {
+        "name": "Výkon sítě L1"
+      },
+      "measured_power_l2": {
+        "name": "Výkon sítě L2"
+      },
+      "measured_power_l3": {
+        "name": "Výkon sítě L3"
+      },
+      "eps_yield_total": {
+        "name": "Energie EPS celkem"
+      },
+      "eps_yield_today": {
+        "name": "Energie EPS dnes"
+      },
+      "today_s_export_energy": {
+        "name": "Dodávka do sítě dnes"
+      },
+      "today_s_import_energy": {
+        "name": "Odběr ze sítě dnes"
+      },
+      "battery_max_charge_power": {
+        "name": "Max. nabíjecí výkon baterie"
+      },
+      "battery_max_discharge_power": {
+        "name": "Max. vybíjecí výkon baterie"
+      },
+      "battery_temp_high": {
+        "name": "Nejvyšší teplota baterie"
+      },
+      "battery_temp_low": {
+        "name": "Nejnižší teplota baterie"
+      },
+      "cell_voltage_high": {
+        "name": "Nejvyšší napětí článku"
+      },
+      "cell_voltage_low": {
+        "name": "Nejnižší napětí článku"
+      },
+      "battery_soh": {
+        "name": "Stav baterie (SoH)"
+      },
+      "grid_frequency": {
+        "name": "Frekvence sítě (elektroměr)"
+      },
+      "grid_voltage": {
+        "name": "Napětí sítě (elektroměr)"
+      },
+      "modbus_power_control": {
+        "name": "Stav dálkového řízení",
+        "state": {
+          "disabled": "Vypnuto",
+          "power_control": "Řízení výkonu",
+          "quantity_control": "Řízení energie",
+          "soc_target_control": "Cílové nabití",
+          "push_power_positive_negative": "Zadaný výkon",
+          "push_power_zero": "Nulový výkon",
+          "self_consume_charge_discharge": "Vlastní spotřeba",
+          "self_consume_charge_only": "Vlastní spotřeba, jen nabíjení",
+          "pv_and_battery_duration": "FV a baterie (doba)",
+          "pv_and_battery_target_soc": "FV a baterie (cílové nabití)",
+          "unknown": "Neznámý"
+        }
+      },
+      "active_power_target": {
+        "name": "Cíl dálkového řízení"
+      },
+      "rtc": {
+        "name": "Hodiny střídače"
+      },
+      "pv_power_total": {
+        "name": "Výkon FV"
+      },
+      "house_load": {
+        "name": "Spotřeba domu"
+      },
+      "grid_import": {
+        "name": "Odběr ze sítě"
+      },
+      "grid_export": {
+        "name": "Dodávka do sítě"
+      },
+      "rejected_readings": {
+        "name": "Odmítnuté hodnoty"
+      },
+      "last_successful_poll": {
+        "name": "Poslední úspěšné čtení"
+      },
+      "pv_voltage_1": {
+        "name": "Napětí FV1"
+      },
+      "pv_current_1": {
+        "name": "Proud FV1"
+      },
+      "pv_power_1": {
+        "name": "Výkon FV1"
+      },
+      "inverter_voltage_l1": {
+        "name": "Napětí střídače L1"
+      },
+      "inverter_current_l1": {
+        "name": "Proud střídače L1"
+      },
+      "inverter_power_l1": {
+        "name": "Výkon střídače L1"
+      },
+      "inverter_frequency_l1": {
+        "name": "Frekvence střídače L1"
+      },
+      "eps_voltage_l1": {
+        "name": "Napětí EPS L1"
+      },
+      "eps_current_l1": {
+        "name": "Proud EPS L1"
+      },
+      "eps_power_active_l1": {
+        "name": "Výkon EPS L1"
+      },
+      "eps_power_l1": {
+        "name": "Zdánlivý výkon EPS L1"
+      },
+      "grid_voltage_l1": {
+        "name": "Napětí sítě L1 (elektroměr)"
+      },
+      "pv_voltage_2": {
+        "name": "Napětí FV2"
+      },
+      "pv_current_2": {
+        "name": "Proud FV2"
+      },
+      "pv_power_2": {
+        "name": "Výkon FV2"
+      },
+      "inverter_voltage_l2": {
+        "name": "Napětí střídače L2"
+      },
+      "inverter_current_l2": {
+        "name": "Proud střídače L2"
+      },
+      "inverter_power_l2": {
+        "name": "Výkon střídače L2"
+      },
+      "inverter_frequency_l2": {
+        "name": "Frekvence střídače L2"
+      },
+      "eps_voltage_l2": {
+        "name": "Napětí EPS L2"
+      },
+      "eps_current_l2": {
+        "name": "Proud EPS L2"
+      },
+      "eps_power_active_l2": {
+        "name": "Výkon EPS L2"
+      },
+      "eps_power_l2": {
+        "name": "Zdánlivý výkon EPS L2"
+      },
+      "grid_voltage_l2": {
+        "name": "Napětí sítě L2 (elektroměr)"
+      },
+      "pv_voltage_3": {
+        "name": "Napětí FV3"
+      },
+      "pv_current_3": {
+        "name": "Proud FV3"
+      },
+      "pv_power_3": {
+        "name": "Výkon FV3"
+      },
+      "inverter_voltage_l3": {
+        "name": "Napětí střídače L3"
+      },
+      "inverter_current_l3": {
+        "name": "Proud střídače L3"
+      },
+      "inverter_power_l3": {
+        "name": "Výkon střídače L3"
+      },
+      "inverter_frequency_l3": {
+        "name": "Frekvence střídače L3"
+      },
+      "eps_voltage_l3": {
+        "name": "Napětí EPS L3"
+      },
+      "eps_current_l3": {
+        "name": "Proud EPS L3"
+      },
+      "eps_power_active_l3": {
+        "name": "Výkon EPS L3"
+      },
+      "eps_power_l3": {
+        "name": "Zdánlivý výkon EPS L3"
+      },
+      "grid_voltage_l3": {
+        "name": "Napětí sítě L3 (elektroměr)"
+      }
+    },
+    "number": {
+      "battery_charge_max_current": {
+        "name": "Max. nabíjecí proud baterie"
+      },
+      "battery_discharge_max_current": {
+        "name": "Max. vybíjecí proud baterie"
+      },
+      "export_control_user_limit": {
+        "name": "Limit dodávky do sítě"
+      },
+      "selfuse_discharge_min_soc": {
+        "name": "Vlastní spotřeba: min. nabití"
+      },
+      "selfuse_nightcharge_upper_soc": {
+        "name": "Vlastní spotřeba: nabíjet ze sítě do"
+      },
+      "feedin_nightcharge_upper_soc": {
+        "name": "Přednostní dodávka: nabíjet ze sítě do"
+      },
+      "feedin_discharge_min_soc": {
+        "name": "Přednostní dodávka: min. nabití"
+      },
+      "backup_nightcharge_upper_soc": {
+        "name": "Záloha: nabíjet ze sítě do"
+      },
+      "backup_discharge_min_soc": {
+        "name": "Záloha: min. nabití"
+      },
+      "battery_charge_upper_soc": {
+        "name": "Horní limit nabití baterie"
+      },
+      "battery_minimum_capacity": {
+        "name": "Minimální nabití baterie"
+      },
+      "remote_control_target_power": {
+        "name": "Výkon dálkového řízení"
+      },
+      "remote_control_duration": {
+        "name": "Doba dálkového řízení"
+      }
+    },
+    "select": {
+      "charger_use_mode": {
+        "name": "Pracovní režim",
+        "state": {
+          "self_use": "Vlastní spotřeba",
+          "feedin_priority": "Přednostní dodávka do sítě",
+          "backup": "Záloha",
+          "manual": "Ruční",
+          "peak_shaving": "Ořezávání špiček",
+          "smart_schedule": "Chytrý rozvrh",
+          "force_time_use": "Časové řízení"
+        }
+      },
+      "manual_mode_select": {
+        "name": "Ruční režim",
+        "state": {
+          "stop": "Bez nabíjení a vybíjení",
+          "force_charge": "Vynucené nabíjení",
+          "force_discharge": "Vynucené vybíjení"
+        }
+      },
+      "allow_grid_charge": {
+        "name": "Nabíjení ze sítě",
+        "state": {
+          "both_forbidden": "Zakázáno",
+          "period_1": "Období 1",
+          "period_2": "Období 2",
+          "both_allowed": "Obě období"
+        }
+      },
+      "lock_state": {
+        "name": "Zámek nastavení",
+        "state": {
+          "locked": "Zamčeno",
+          "unlocked": "Odemčeno",
+          "unlocked_advanced": "Odemčeno (rozšířené)"
+        }
+      },
+      "remote_control_mode": {
+        "name": "Režim dálkového řízení",
+        "state": {
+          "disabled": "Vypnuto",
+          "power_control": "Výkon střídače",
+          "battery_control": "Výkon baterie",
+          "grid_control": "Výkon sítě",
+          "self_use": "Nulový odběr ze sítě"
+        }
+      }
+    },
+    "switch": {
+      "selfuse_night_charge_enable": {
+        "name": "Vlastní spotřeba: nabíjení ze sítě"
+      },
+      "charge_and_discharge_period2_enable": {
+        "name": "Druhé období nabíjení"
+      }
+    },
+    "time": {
+      "charge_start_1": {
+        "name": "Začátek nabíjení 1"
+      },
+      "charge_end_1": {
+        "name": "Konec nabíjení 1"
+      },
+      "discharge_start_1": {
+        "name": "Začátek vybíjení 1"
+      },
+      "discharge_end_1": {
+        "name": "Konec vybíjení 1"
+      },
+      "charge_start_2": {
+        "name": "Začátek nabíjení 2"
+      },
+      "charge_end_2": {
+        "name": "Konec nabíjení 2"
+      },
+      "discharge_start_2": {
+        "name": "Začátek vybíjení 2"
+      },
+      "discharge_end_2": {
+        "name": "Konec vybíjení 2"
+      }
+    },
+    "button": {
+      "sync_rtc": {
+        "name": "Nastavit hodiny střídače"
+      },
+      "refresh_settings": {
+        "name": "Načíst nastavení"
+      }
+    }
+  },
+  "issues": {
+    "rated_power_unknown": {
+      "title": "Jmenovitý výkon {title} není známý",
+      "description": "Jmenovitý výkon se nepodařilo přečíst ze střídače ani z názvu modelu, proto se pro meze věrohodnosti používá opatrných 30 kW. Pro lepší filtrování ho nastavte v možnostech integrace."
+    },
+    "counter_rebased": {
+      "title": "Čítač energie {sensor} střídače {title} byl vynulován",
+      "description": "Střídač dlouhodobě hlásil mnohem nižší hodnotu {sensor} (výměna střídače nebo vynulování čítače). Integrace pokračuje od poslední hodnoty, takže statistiky zůstávají souvislé. Aktuální posun: {offset}."
+    },
+    "many_rejections": {
+      "title": "Mnoho neplatných hodnot ze střídače {title}",
+      "description": "Za poslední hodinu bylo odmítnuto {count} hodnot. Ověřte, že se střídačem komunikuje jen jeden Modbus klient, zkontrolujte firmware donglu a připojení, případně snižte přísnost filtru v možnostech."
+    }
+  },
+  "exceptions": {
+    "write_failed": {
+      "message": "Zápis {entity} do střídače selhal: {error}"
+    },
+    "readback_failed": {
+      "message": "Čtení {entity} ze střídače selhalo: {error}"
+    },
+    "readback_mismatch": {
+      "message": "Po zápisu {requested} hlásí střídač pro {entity} hodnotu {actual}. Některá nastavení vyžadují nejdřív odemknout zámek nastavení."
+    },
+    "value_out_of_range": {
+      "message": "Hodnota {value} je pro {entity} mimo rozsah."
+    },
+    "write_rate_limited": {
+      "message": "{entity} bylo za poslední hodinu zapsáno už {limit}×. Limit chrání paměť střídače; zkuste to později."
+    },
+    "remote_input_missing": {
+      "message": "Režim dálkového řízení potřebuje {key}, která teď není k dispozici."
+    },
+    "legacy_entry_loaded": {
+      "message": "Nejdřív zakažte záznam SolaX Modbus „{title}“; stále komunikuje se střídačem."
+    }
+  }
+}

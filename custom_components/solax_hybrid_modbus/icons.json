@@ -1,0 +1,59 @@
+{
+  "entity": {
+    "sensor": {
+      "rejected_readings": { "default": "mdi:filter-remove-outline" },
+      "last_successful_poll": { "default": "mdi:clock-check-outline" },
+      "run_mode": { "default": "mdi:cog-outline" },
+      "lock_state": { "default": "mdi:lock-outline" },
+      "grid_status": { "default": "mdi:transmission-tower" },
+      "bdc_status": { "default": "mdi:battery-sync-outline" },
+      "bms_connect_state": { "default": "mdi:battery-check-outline" },
+      "modbus_power_control": { "default": "mdi:remote" },
+      "rtc": { "default": "mdi:clock-outline" },
+      "house_load": { "default": "mdi:home-lightning-bolt-outline" },
+      "pv_power_total": { "default": "mdi:solar-power" },
+      "grid_import": { "default": "mdi:transmission-tower-import" },
+      "grid_export": { "default": "mdi:transmission-tower-export" }
+    },
+    "select": {
+      "charger_use_mode": { "default": "mdi:cog-transfer-outline" },
+      "manual_mode_select": { "default": "mdi:hand-back-right-outline" },
+      "allow_grid_charge": { "default": "mdi:transmission-tower-import" },
+      "lock_state": { "default": "mdi:lock-outline" },
+      "remote_control_mode": { "default": "mdi:remote" }
+    },
+    "number": {
+      "battery_charge_max_current": { "default": "mdi:battery-arrow-up-outline" },
+      "battery_discharge_max_current": { "default": "mdi:battery-arrow-down-outline" },
+      "export_control_user_limit": { "default": "mdi:transmission-tower-export" },
+      "selfuse_discharge_min_soc": { "default": "mdi:battery-low" },
+      "selfuse_nightcharge_upper_soc": { "default": "mdi:battery-charging-high" },
+      "feedin_nightcharge_upper_soc": { "default": "mdi:battery-charging-high" },
+      "feedin_discharge_min_soc": { "default": "mdi:battery-low" },
+      "backup_nightcharge_upper_soc": { "default": "mdi:battery-charging-high" },
+      "backup_discharge_min_soc": { "default": "mdi:battery-low" },
+      "battery_charge_upper_soc": { "default": "mdi:battery-high" },
+      "battery_minimum_capacity": { "default": "mdi:battery-low" },
+      "remote_control_target_power": { "default": "mdi:remote" },
+      "remote_control_duration": { "default": "mdi:timer-outline" }
+    },
+    "switch": {
+      "selfuse_night_charge_enable": { "default": "mdi:weather-night" },
+      "charge_and_discharge_period2_enable": { "default": "mdi:calendar-clock" }
+    },
+    "time": {
+      "charge_start_1": { "default": "mdi:battery-clock" },
+      "charge_end_1": { "default": "mdi:battery-clock" },
+      "discharge_start_1": { "default": "mdi:battery-clock-outline" },
+      "discharge_end_1": { "default": "mdi:battery-clock-outline" },
+      "charge_start_2": { "default": "mdi:battery-clock" },
+      "charge_end_2": { "default": "mdi:battery-clock" },
+      "discharge_start_2": { "default": "mdi:battery-clock-outline" },
+      "discharge_end_2": { "default": "mdi:battery-clock-outline" }
+    },
+    "button": {
+      "sync_rtc": { "default": "mdi:clock-check-outline" },
+      "refresh_settings": { "default": "mdi:refresh" }
+    }
+  }
+}

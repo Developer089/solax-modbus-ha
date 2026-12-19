@@ -1,0 +1,16 @@
+name: Feature request / Návrh vylepšení
+description: Describe a use case, a missing sensor or a setting. English and Czech are welcome.
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: What would this help you do? / S čím by vám změna pomohla?
+      description: Describe the problem and the expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware and supporting information / Střídač a podklady
+      description: Include the model, generation, firmware, connection (Pocket WiFi/LAN dongle or RS485 converter) and any relevant public documentation. Do not include serial numbers or host addresses.
