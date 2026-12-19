@@ -7,8 +7,15 @@ Lokální integrace pro hybridní a AC/Fit střídače SolaX přes **Modbus TCP*
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
 [![Integration](https://img.shields.io/badge/type-local__polling-brightgreen.svg)](https://www.home-assistant.io/)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00.svg?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/developer089)
+[![SolarML pilot](https://img.shields.io/badge/SolarML-pilotn%C3%AD%20program-F7B500.svg)](https://solarml.cz/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)
 
 > **Raná vývojová verze – zatím neověřená na skutečném střídači.** Mapa registrů vychází z dokumentů SolaX Modbus a z dlouho používané komunitní integrace; v testech je ověřená proti simulátoru. Hlášení s diagnostikou jsou vítána. Vyžaduje **Home Assistant 2026.1 nebo novější**.
+
+## Chytřejší řízení se SolarML (pilotní program)
+
+SolarML je doplněk pro Home Assistant, který podle předpovědi výroby FVE, spotřeby domácnosti a cen elektřiny plánuje a řídí baterii, střídač, wallbox a ohřev. S touto integrací funguje přímo: čte měření z jejích entit; řízení baterie přes její [dálkové řízení](#ovládání-střídače) (G4 a novější: nabíjení ze sítě, držení baterie, vybíjení do sítě) se zatím ověřuje – zatím jen proti simulátoru, ne na skutečném střídači. Integrace zůstává plně použitelná i bez SolarML.
+
+Hledáme pilotní testery se střídači SolaX. **[Přihlásit se do pilotu →](https://solarml.cz/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)**
 
 ## Proč další integrace pro SolaX?
 
