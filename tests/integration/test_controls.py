@@ -320,3 +320,24 @@ async def test_remote_control_never_writes_the_eeprom(
         assert sim.input[0x100] == 1
     assert sim.writes and {address for address, _ in sim.writes} == {0x7C}
     assert ready.runtime_data.controls.writes_total == {}
+
+
+async def test_inverter_falls_back_by_itself_when_home_assistant_stops(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator, freezer
+) -> None:
+    """No keepalive (Home Assistant or the integration died): the inverter ends the
+    command after its duration and returns to its work mode."""
+    mode = _entity(hass, "select", sim.serial, "remote_control_mode")
+    duration = _entity(hass, "number", sim.serial, "remote_control_duration")
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": duration, "value": 30}, blocking=True
+    )
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": mode, "option": "battery_hold"}, blocking=True
+    )
+    assert sim.input[0x100] == 1
+    controls = ready.runtime_data.controls
+    controls._unsub()  # the keepalive stops as if Home Assistant had crashed
+    controls._unsub = None
+    await poll(hass, freezer, 4, seconds=10)  # 40 s > 30 s duration
+    assert sim.input[0x100] == 0
