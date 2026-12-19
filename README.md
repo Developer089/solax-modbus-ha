@@ -7,8 +7,15 @@ Local integration for SolaX hybrid and AC/Fit inverters over **Modbus TCP** (Poc
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
 [![Integration](https://img.shields.io/badge/type-local__polling-brightgreen.svg)](https://www.home-assistant.io/)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00.svg?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/developer089)
+[![SolarML pilot](https://img.shields.io/badge/SolarML-join%20the%20pilot-F7B500.svg)](https://solarml.cz/en/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)
 
 > **Early development version — not yet tested on real hardware.** The register map follows the SolaX Modbus documents and the long-running community integration; it is verified against a simulator in the tests. Reports with diagnostics are welcome. Requires **Home Assistant 2026.1 or newer**.
+
+## Smarter control with SolarML (pilot program)
+
+SolarML is an add-on for Home Assistant that plans and controls your battery, inverter, EV charger and water heating from the PV forecast, your household consumption and electricity prices. It works with this integration directly: it reads the measurements from this integration's entities, and battery control through its [remote control](#inverter-controls) (G4 and newer: charging from the grid, holding the battery, discharging to the grid) is still being validated — so far only against a simulator, not on a real inverter. This integration stays fully usable without SolarML.
+
+We're looking for pilot testers with SolaX inverters. **[Join the pilot →](https://solarml.cz/en/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)**
 
 ## Why another SolaX integration?
 
