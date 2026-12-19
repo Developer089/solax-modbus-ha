@@ -24,6 +24,8 @@ from custom_components.solax_hybrid_modbus.remote import (
     MODE_BATTERY,
     MODE_GRID,
     MODE_POWER,
+    MODE_DISCHARGE,
+    MODE_HOLD,
     MODE_SELF_USE,
     MissingInput,
     RemoteCommand,
@@ -98,6 +100,10 @@ def test_remote_command_registers() -> None:
         (MODE_GRID, 2000, {"house_load": 500}, 1500),
         (MODE_SELF_USE, 0, {"house_load": 800}, -800),
         (MODE_POWER, 50_000, {}, -12_000),
+        (MODE_HOLD, 0, {"pv_power_total": 5000, "house_load": 1200}, -1200),  # charge 3.8 kW
+        (MODE_DISCHARGE, 2500, {"pv_power_total": 1000}, -3500),
+        (MODE_HOLD, 0, {"pv_power_total": 400, "house_load": 1200}, -400),  # battery idle
+        (MODE_HOLD, 0, {"pv_power_total": 0, "house_load": 900}, 0),  # night: no discharge
     ],
 )
 def test_remote_active_power(mode: str, target: float, values: dict, expected: int) -> None:

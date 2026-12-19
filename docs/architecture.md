@@ -44,6 +44,7 @@ Unique IDs: `<serial>-<key>`.
 - Lock: password 2014 (unlocked) or 6868 (advanced) to register 0x00, verified through input 0x54.
 - Clock: FC16 of six words to 0x00.
 - Remote control (G4+): mode, target power and duration live in Home Assistant. Selecting a mode writes the 13-register block at once and verifies input 0x100. The keepalive repeats the command every `min(duration / 2, poll interval)` (at least 4 s). Inputs are the validated, currently available values only. If a mode's inputs are missing, the last command is repeated for 60 s, then the mode is switched off and the inverter returns to its work mode. On unload the block is written with mode 0.
+- Lease (`remote_control_lease`, 0 = off): every call of a remote-control service (mode, target, duration, lease) renews it, also with an unchanged value; a lease renewal alone writes nothing. When a leased mode is not renewed in time, the keepalive writes mode 0 and the select shows `disabled` with the error `lease expired`. An external controller sets the lease, the target and the mode, and repeats the calls within the lease.
 
 | Mode | Active power target (+ = into the inverter) |
 |---|---|
@@ -51,6 +52,8 @@ Unique IDs: `<serial>-<key>`.
 | `battery_control` | target − PV power (target = battery charge, + charges) |
 | `grid_control` | target − house load (target = grid import, + imports) |
 | `self_use` | −house load (grid held at 0 W) |
+| `battery_discharge` | −target − PV (target = battery discharge, + discharges) |
+| `battery_hold` | max(0, PV − house load) − PV (the battery takes only the PV surplus and never discharges; AC-coupled models: 0) |
 
 The target is clamped to ±1.2 × rated power.
 

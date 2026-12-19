@@ -153,6 +153,7 @@ NUMBERS: dict[str, tuple[str, str]] = {
     "battery_minimum_capacity": ("Battery minimum SoC", "Minimální nabití baterie"),
     "remote_control_target_power": ("Remote control power", "Výkon dálkového řízení"),
     "remote_control_duration": ("Remote control duration", "Doba dálkového řízení"),
+    "remote_control_lease": ("Remote control lease", "Platnost dálkového řízení bez obnovy"),
 }
 SELECTS: dict[str, tuple[tuple[str, str], dict[str, tuple[str, str]]]] = {
     "charger_use_mode": (("Work mode", "Pracovní režim"), {
@@ -182,6 +183,8 @@ SELECTS: dict[str, tuple[tuple[str, str], dict[str, tuple[str, str]]]] = {
         "battery_control": ("Battery power", "Výkon baterie"),
         "grid_control": ("Grid power", "Výkon sítě"),
         "self_use": ("Zero grid power", "Nulový odběr ze sítě"),
+        "battery_hold": ("Hold battery (no discharge)", "Držet baterii (bez vybíjení)"),
+        "battery_discharge": ("Battery discharge power", "Výkon vybíjení baterie"),
     }),
 }
 SWITCHES = {

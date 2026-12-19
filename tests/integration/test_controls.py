@@ -236,3 +236,87 @@ async def test_remote_mode_without_inputs_stops_after_grace(
     FakeClient.offline = False
     await poll(hass, freezer, 3, seconds=5)
     assert hass.states.get(mode).state == "disabled"
+
+
+def _active_power(registers: list[int]) -> int:
+    value = registers[2] | registers[3] << 16
+    return value - (1 << 32) if value & 0x80000000 else value
+
+
+async def test_hold_mode_never_discharges_the_battery(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator, freezer
+) -> None:
+    mode = _entity(hass, "select", sim.serial, "remote_control_mode")
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": mode, "option": "battery_hold"}, blocking=True
+    )
+    controls = ready.runtime_data.controls
+    data = ready.runtime_data.coordinator.data
+    pv, load = float(data["pv_power_total"]), float(data["house_load"])
+    active = _active_power(sim.writes[-1][1])
+    assert active == round(-min(pv, load))
+    assert pv + active >= 0  # battery power = PV + AC into the inverter: never negative
+    assert controls.remote_mode == "battery_hold"
+
+
+async def test_lease_ends_a_mode_that_is_not_renewed(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator, freezer
+) -> None:
+    mode = _entity(hass, "select", sim.serial, "remote_control_mode")
+    lease = _entity(hass, "number", sim.serial, "remote_control_lease")
+    power = _entity(hass, "number", sim.serial, "remote_control_target_power")
+
+    async def command() -> None:  # what a controller sends: lease, power, mode
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": lease, "value": 60}, blocking=True
+        )
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": power, "value": 1500}, blocking=True
+        )
+        await hass.services.async_call(
+            "select", "select_option", {"entity_id": mode, "option": "battery_control"},
+            blocking=True,
+        )
+
+    await command()
+    for _ in range(3):  # renewed every 40 s: the mode lasts
+        await poll(hass, freezer, 8, seconds=5)
+        await command()
+        assert hass.states.get(mode).state == "battery_control"
+        assert sim.input[0x100] == 1
+    await poll(hass, freezer, 14, seconds=5)  # 70 s without a renewal
+    assert hass.states.get(mode).state == "disabled"
+    assert sim.input[0x100] == 0
+    assert sim.writes[-1][0] == 0x7C and sim.writes[-1][1][0] == 0
+    assert hass.states.get(mode).attributes["error"] == "lease expired"
+
+
+async def test_lease_renewal_alone_writes_nothing(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator
+) -> None:
+    lease = _entity(hass, "number", sim.serial, "remote_control_lease")
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": lease, "value": 600}, blocking=True
+    )
+    assert sim.writes == []
+    assert float(hass.states.get(lease).state) == 600
+
+
+async def test_remote_control_never_writes_the_eeprom(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator, freezer
+) -> None:
+    """An hour of forced charging, hold and export: only the RAM block 0x7C is written."""
+    mode = _entity(hass, "select", sim.serial, "remote_control_mode")
+    power = _entity(hass, "number", sim.serial, "remote_control_target_power")
+    for option, target in (("battery_control", 2000), ("battery_hold", 0),
+                           ("battery_discharge", 2000)):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": power, "value": target}, blocking=True
+        )
+        await hass.services.async_call(
+            "select", "select_option", {"entity_id": mode, "option": option}, blocking=True
+        )
+        await poll(hass, freezer, 120, seconds=10)
+        assert sim.input[0x100] == 1
+    assert sim.writes and {address for address, _ in sim.writes} == {0x7C}
+    assert ready.runtime_data.controls.writes_total == {}

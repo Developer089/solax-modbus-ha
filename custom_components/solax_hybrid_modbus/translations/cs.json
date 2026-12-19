@@ -517,6 +517,9 @@
       },
       "remote_control_duration": {
         "name": "Doba dálkového řízení"
+      },
+      "remote_control_lease": {
+        "name": "Platnost dálkového řízení bez obnovy"
       }
     },
     "select": {
@@ -564,7 +567,9 @@
           "power_control": "Výkon střídače",
           "battery_control": "Výkon baterie",
           "grid_control": "Výkon sítě",
-          "self_use": "Nulový odběr ze sítě"
+          "self_use": "Nulový odběr ze sítě",
+          "battery_hold": "Držet baterii (bez vybíjení)",
+          "battery_discharge": "Výkon vybíjení baterie"
         }
       }
     },

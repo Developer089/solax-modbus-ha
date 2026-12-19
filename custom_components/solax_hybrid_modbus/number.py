@@ -10,7 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .control_entity import SolaxControlEntity, SolaxSettingEntity
 from .controls import SolaxControls
 from .coordinator import SolaxConfigEntry, SolaxCoordinator
-from .remote import MAX_DURATION_S, MIN_DURATION_S
+from .remote import MAX_DURATION_S, MAX_LEASE_S, MIN_DURATION_S
 from .settings import NUMBER, Setting
 
 PARALLEL_UPDATES = 1
@@ -21,7 +21,9 @@ _DEVICE_CLASS = {
     "%": (None, PERCENTAGE),
 }
 
-REMOTE_NUMBER_KEYS = ("remote_control_target_power", "remote_control_duration")
+REMOTE_NUMBER_KEYS = (
+    "remote_control_target_power", "remote_control_duration", "remote_control_lease",
+)
 
 
 async def async_setup_entry(
@@ -44,6 +46,7 @@ async def async_setup_entry(
         entities += [
             RemoteTargetPower(coordinator, controls),
             RemoteDuration(coordinator, controls),
+            RemoteLease(coordinator, controls),
         ]
     async_add_entities(entities)
 
@@ -136,3 +139,32 @@ class RemoteDuration(SolaxControlEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         """Set the duration."""
         await self.controls.async_set_remote(duration_s=int(value))
+
+
+class RemoteLease(SolaxControlEntity, NumberEntity):
+    """How long a remote-control mode lasts without a renewal (0 = no lease).
+
+    A controller sets it together with the mode and sets it again (the same
+    value is enough) to renew it; the mode ends when it is not renewed in
+    time, so a stopped controller never leaves the battery forced.
+    """
+
+    _attr_mode = NumberMode.BOX
+    _attr_device_class = NumberDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_native_min_value = 0
+    _attr_native_max_value = MAX_LEASE_S
+    _attr_native_step = 1
+
+    def __init__(self, coordinator: SolaxCoordinator, controls: SolaxControls) -> None:
+        """Initialize."""
+        super().__init__(coordinator, controls, "remote_control_lease")
+
+    @property
+    def native_value(self) -> float:
+        """Return the lease."""
+        return self.controls.remote_lease_s
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Set the lease and renew it."""
+        await self.controls.async_set_remote(lease_s=int(value))

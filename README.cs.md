@@ -91,7 +91,8 @@ Do panelu Energie použijte celkové čítače: **Energie z FV celkem**, **Odbě
 Ve výchozím stavu vypnuté. Po zapnutí (G3 a novější):
 
 - **pracovní režim** (vlastní spotřeba, přednostní dodávka, záloha, ruční, ořezávání špiček, chytrý rozvrh), **ruční režim**, limity nabíjecího/vybíjecího proudu, limit dodávky do sítě, minimální nabití a cíle nabíjení ze sítě pro jednotlivé režimy, časy nabíjení/vybíjení, druhé období, horní limit nabití; **zámek nastavení** (odemčeno / rozšířené); **nastavení hodin střídače**;
-- **dálkové řízení** (G4+): režim (výkon střídače, výkon baterie, výkon sítě, nulový odběr), cílový výkon a doba. Příkaz se opakuje dřív, než vyprší; když hodnoty, které potřebuje, nejsou 60 s k dispozici, režim se vypne; vypne se i při odebrání integrace.
+- **dálkové řízení** (G4+): režim (výkon střídače, výkon baterie, výkon sítě, nulový odběr, držet baterii, výkon vybíjení baterie), cílový výkon a doba. Příkaz se opakuje dřív, než vyprší; když hodnoty, které potřebuje, nejsou 60 s k dispozici, režim se vypne; vypne se i při odebrání integrace. *Držet baterii* baterii nikdy nevybíjí a nabíjí ji jen z přebytku FV;
+- **platnost dálkového řízení bez obnovy** (0 = vypnuto): pro nadřazené řízení, například správce energie. Každé volání služby dálkového řízení ji obnoví, i se stejnou hodnotou, a do střídače se při tom nic nezapíše. Režim, který se v této době neobnoví, skončí, takže zastavené řízení nikdy nenechá baterii vynucenou. Registry dálkového řízení jsou v RAM: nucené nabíjení, držení ani vybíjení nezapisují do EEPROM.
 
 Pravidla: při startu, opětovném načtení ani obnovení stavu se nic nezapisuje; hodnota shodná se střídačem se nezapisuje; každé nastavení nejvýš 12× za hodinu; každý zápis se čte zpět a nesoulad nebo odmítnutí skončí chybou (některá nastavení vyžadují nejdřív zámek *odemčeno (rozšířené)*). Do střídače má zapisovat jen jedna integrace.
 

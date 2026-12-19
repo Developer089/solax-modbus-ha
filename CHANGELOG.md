@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 — 2026-12-19
+
+- New remote-control mode **Hold battery** (`battery_hold`): the battery never discharges and charges only from PV surplus.
+- New remote-control mode **Battery discharge power** (`battery_discharge`): the target is the discharge power as a positive number, for controllers that send only positive powers.
+- New **Remote control lease** (`remote_control_lease`, seconds, 0 = off): an external controller renews it with any remote-control service call (the same value too, nothing is written to the inverter); a mode that is not renewed in time ends and the inverter returns to its work mode.
+- Tests: hold mode, lease expiry and renewal, an hour of remote control writes only the RAM block (no EEPROM write).
+
 ## 0.1.0 — 2026-12-19
 
 First version.

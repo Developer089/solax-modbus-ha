@@ -105,7 +105,8 @@ For the Energy dashboard prefer the lifetime counters: **Solar energy total**, *
 Off by default. When enabled (G3 and newer):
 
 - **Work mode** (self use, feed-in priority, backup, manual, peak shaving, smart schedule), **manual mode**, charge/discharge current limits, export limit, minimum SoC and grid-charge targets per mode, charge/discharge periods, the second period switch, battery charge limit; **settings lock** (unlocked / advanced); **set inverter clock**.
-- **Remote control** (G4+): mode (inverter power, battery power, grid power, zero grid power), target power and duration. The command is repeated before it expires; if the values it needs are unavailable for 60 s it is switched off, and it is switched off when the integration unloads.
+- **Remote control** (G4+): mode (inverter power, battery power, grid power, zero grid power, hold battery, battery discharge power), target power and duration. The command is repeated before it expires; if the values it needs are unavailable for 60 s it is switched off, and it is switched off when the integration unloads. *Hold battery* never discharges the battery and charges it only from PV surplus.
+- **Remote control lease** (0 = off): for an external controller such as an energy manager. Every call of a remote-control service renews it, also with the same value, without writing to the inverter. A mode that is not renewed within the lease ends, so a stopped controller never leaves the battery forced. The remote-control registers are in RAM: forced charging, holding and discharging never write the EEPROM.
 
 Rules: nothing is written on setup, reload or restore; a value equal to the inverter's is not written; each setting is written at most 12 times per hour; every write is read back and a mismatch or a refused write raises an error (some settings need the lock set to *unlocked (advanced)* first). Only one integration should write to an inverter.
 

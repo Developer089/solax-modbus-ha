@@ -517,6 +517,9 @@
       },
       "remote_control_duration": {
         "name": "Remote control duration"
+      },
+      "remote_control_lease": {
+        "name": "Remote control lease"
       }
     },
     "select": {
@@ -564,7 +567,9 @@
           "power_control": "Inverter power",
           "battery_control": "Battery power",
           "grid_control": "Grid power",
-          "self_use": "Zero grid power"
+          "self_use": "Zero grid power",
+          "battery_hold": "Hold battery (no discharge)",
+          "battery_discharge": "Battery discharge power"
         }
       }
     },
