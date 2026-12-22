@@ -13,7 +13,7 @@ Lokální integrace pro hybridní a AC/Fit střídače SolaX přes **Modbus TCP*
 
 ## Chytřejší řízení se SolarML (pilotní program)
 
-SolarML je doplněk pro Home Assistant, který podle předpovědi výroby FVE, spotřeby domácnosti a cen elektřiny plánuje a řídí baterii, střídač, wallbox a ohřev. S touto integrací funguje přímo: čte měření z jejích entit; řízení baterie přes její [dálkové řízení](#ovládání-střídače) (G4 a novější: nabíjení ze sítě, držení baterie, vybíjení do sítě) se zatím ověřuje – zatím jen proti simulátoru, ne na skutečném střídači. Integrace zůstává plně použitelná i bez SolarML.
+SolarML je doplněk pro Home Assistant, který podle předpovědi výroby FVE, spotřeby domácnosti a cen elektřiny plánuje a řídí baterii, střídač, wallbox a ohřev. S touto integrací funguje přímo: čte měření z jejích entit a čtení je ověřené na skutečném střídači X3-Hybrid G4. Řízení baterie přes její [dálkové řízení](#ovládání-střídače) (G4 a novější: nabíjení ze sítě, držení baterie, vybíjení do sítě) je zatím vyzkoušené jen proti simulátoru, ne na skutečném střídači. Integrace zůstává plně použitelná i bez SolarML.
 
 Hledáme pilotní testery se střídači SolaX. **[Přihlásit se do pilotu →](https://solarml.cz/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)**
 
