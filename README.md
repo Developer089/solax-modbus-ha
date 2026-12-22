@@ -13,7 +13,7 @@ Local integration for SolaX hybrid and AC/Fit inverters over **Modbus TCP** (Poc
 
 ## Smarter control with SolarML (pilot program)
 
-SolarML is an add-on for Home Assistant that plans and controls your battery, inverter, EV charger and water heating from the PV forecast, your household consumption and electricity prices. It works with this integration directly: it reads the measurements from this integration's entities, and battery control through its [remote control](#inverter-controls) (G4 and newer: charging from the grid, holding the battery, discharging to the grid) is still being validated — so far only against a simulator, not on a real inverter. This integration stays fully usable without SolarML.
+SolarML is an add-on for Home Assistant that plans and controls your battery, inverter, EV charger and water heating from the PV forecast, your household consumption and electricity prices. It works with this integration directly: it reads the measurements from this integration's entities, and reading is verified on a real X3-Hybrid G4. Battery control through its [remote control](#inverter-controls) (G4 and newer: charging from the grid, holding the battery, discharging to the grid) has so far been tested only against a simulator, not on a real inverter. This integration stays fully usable without SolarML.
 
 We're looking for pilot testers with SolaX inverters. **[Join the pilot →](https://solarml.cz/en/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)**
 
