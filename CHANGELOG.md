@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2 — 2026-12-22
+
+- New connection: **USB RS485 adapter** on the Home Assistant host (Modbus RTU on a serial port). The setup first asks for the connection type (network or USB); the USB form lists the serial ports from the Home Assistant USB helper with `/dev/serial/by-id/` paths first, and a path can be typed. Settings: port, baud rate (9600 / 19200 / 115200, default 19200 for Gen4+), parity, stop bits, unit ID. The connection test reads the serial number as for the network.
+- The serial client keeps the port open, sends one request at a time (one master on the line), keeps at least 3.5 characters of silence between frames, checks unit, function, length and CRC of every answer, drops stale bytes, and reopens the port after a timeout or a bad frame before retrying. The port is opened with `serialx`, the serial library of Home Assistant core, without blocking the event loop.
+- Reconfigure can switch between network and USB; the entities and their history stay.
+- Diagnostics show the serial settings; the port path is kept unless it contains the adapter's serial number.
+- Requires Home Assistant 2026.5 or newer (the first release with `serialx` in core).
+- README (English and Czech): wiring A/B, swapping A and B, 120 Ω termination, the by-id path, baud rate per generation, one master on the line.
+- Tests: the serial client with `serialx` on a pseudo-terminal (RTU frames and CRC, timeouts and retries, bad CRC, wrong unit or function, exception answers, no overlapping requests, the silence between frames); config, reconfigure and diagnostics for USB.
+
 ## 0.1.1 — 2026-12-19
 
 - New remote-control mode **Hold battery** (`battery_hold`): the battery never discharges and charges only from PV surplus.
