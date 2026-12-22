@@ -1760,6 +1760,14 @@ class DataValidator:
                         f"{self._counter_power[key]} can explain"
                     )
         if detail is None:
+            # A repeated mismatch with the daily/lifetime partner still
+            # contradicts this rise, even if it fits the power budget.
+            if key in poll.suspect:
+                self._reject(
+                    poll, key, raw, RejectReason.INCONSISTENT, st, poll.suspect[key],
+                    hard=False,
+                )
+                return
             self._accept_counter(spec, st, value, poll)
             return
         if self._persisting_jump(key, spec, st, value, poll):

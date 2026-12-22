@@ -11,11 +11,34 @@ from custom_components.solax_hybrid_modbus.second_read import (
     FIRST_DISCARDED,
     SecondReader,
 )
+from custom_components.solax_hybrid_modbus.validation import DataValidator, SensorInfo, ValidationConfig
 
 from .solax_sim import TZ, decode_frames
 from .test_fuzz import POLL_S, make, run_polls
 
 START = datetime(2026, 6, 15, 11, 0, tzinfo=TZ)
+
+
+async def test_repeated_counter_pair_conflict_cannot_advance_energy() -> None:
+    validator = DataValidator(
+        [SensorInfo("total_yield", "kWh", "AC"), SensorInfo("today_s_yield", "kWh", "AC"),
+         SensorInfo("temperature", "C", "AC")],
+        ValidationConfig(), TZ,
+    )
+    clean = {"total_yield": 100.0, "today_s_yield": 1.0, "temperature": 20}
+    for n in range(3):
+        validator.process(clean, START + timedelta(seconds=n * 10))
+    bad = clean | {"total_yield": 100.2}
+    now = START + timedelta(seconds=30)
+
+    async def read():
+        return bad | {"temperature": 21}, now + timedelta(seconds=1)
+
+    outcome = await SecondReader().validate(validator, bad, now, read)
+    assert outcome.result.values["temperature"] == 21
+    assert outcome.result.values["total_yield"] == 100.0
+    assert validator.snapshot()["keys"]["total_yield"]["raw_value"] == 100.0
+    assert validator.process(clean, now + timedelta(seconds=10)).rejections == []
 
 
 def _ready(generation: str = "g4", phases: str = "x3"):
