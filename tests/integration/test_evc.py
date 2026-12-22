@@ -176,12 +176,13 @@ async def test_live_charger_saves_and_reloads_energy(hass, dongle, freezer, hass
     assert entry.runtime_data.data["evc_energy_total"] == 2054.1
 
 
-async def test_legacy_charger_baseline_is_kept_on_upgrade(hass, dongle):
+@pytest.mark.parametrize("valid_time", [True, False])
+async def test_legacy_charger_baseline_is_kept_on_upgrade(hass, dongle, valid_time):
     entry = (await submit(hass, dongle))["result"]
     runtime = entry.runtime_data
     await hass.config_entries.async_unload(entry.entry_id)
     await runtime._store.async_save(
-        {"evc_energy_total": 2054.1, "time": runtime.last_success.timestamp()}
+        {"evc_energy_total": 2054.1, "time": runtime.last_success.timestamp() if valid_time else None}
     )
     dongle.data[14] = 40000
     assert await hass.config_entries.async_setup(entry.entry_id)

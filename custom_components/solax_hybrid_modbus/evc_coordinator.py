@@ -89,7 +89,13 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return self.config_entry.options.get(CONF_CONTROLS_ENABLED) is True
 
     async def _async_setup(self) -> None:
-        self._stored = await self._store.async_load() or {}
+        try:
+            stored = await self._store.async_load()
+        except Exception:  # noqa: BLE001 - a broken store must not prevent setup
+            _LOGGER.warning("Could not load stored charger state")
+            return
+        if isinstance(stored, dict):
+            self._stored = stored
 
     def _validator(self, now: datetime) -> DataValidator:
         if self.validator is not None:
@@ -104,7 +110,11 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             validator.restore(stored["validator"], now)
         elif TOTAL in stored and "time" in stored:
             # Store of 0.2.0 and earlier: the lifetime energy and its time.
-            saved = dt_util.utc_from_timestamp(stored["time"]).isoformat()
+            try:
+                saved = dt_util.utc_from_timestamp(stored["time"]).isoformat()
+            except (TypeError, ValueError, OSError, OverflowError):
+                # Retain the baseline but grant no unverified time for a rise.
+                saved = now.isoformat()
             validator.restore(
                 {
                     "version": 1,
