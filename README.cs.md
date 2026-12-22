@@ -9,7 +9,7 @@ Lokální integrace pro hybridní a AC/Fit střídače SolaX přes **Modbus TCP*
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00.svg?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/developer089)
 [![SolarML pilot](https://img.shields.io/badge/SolarML-pilotn%C3%AD%20program-F7B500.svg)](https://solarml.cz/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)
 
-> **Raná vývojová verze – zatím neověřená na skutečném střídači.** Mapa registrů vychází z dokumentů SolaX Modbus a z dlouho používané komunitní integrace; v testech je ověřená proti simulátoru. Hlášení s diagnostikou jsou vítána. Vyžaduje **Home Assistant 2026.5 nebo novější**.
+> **Raná vývojová verze.** Místní čtení jsme ověřili na X3-Hybrid G4 přes Modbus TCP a na X3-EVC G1 v klidu přes HTTP. Ovládání se testovalo jen na simulátorech. Hlášení s anonymizovanou diagnostikou jsou vítána. Vyžaduje **Home Assistant 2026.5 nebo novější**.
 
 ## Chytřejší řízení se SolarML (pilotní program)
 
@@ -37,7 +37,7 @@ Přidejte samostatný záznam **SolaX EV Charger (X1/X3-EVC, HAC)**. Pro místn�
 
 | Model | Připojení podle výbavy a firmwaru | Ověření |
 |---|---|---|
-| X3-EVC G1 11 kW | HTTP, Modbus TCP, USB RS485 | Ověřen vzorek HTTP v klidu. Ostatní případy simulované |
+| X3-EVC G1 11 kW | HTTP, Modbus TCP, USB RS485 | Ověřeno živé čtení 17 senzorů přes HTTP v klidu. Ostatní případy simulované |
 | X1-EVC G1 7,2 kW, X3-EVC G1 22 kW | HTTP, Modbus TCP, USB RS485 | Simulace |
 | X1/X3-EVC s firmwarem G2 | Mapa HTTP pro G2, Modbus TCP, USB RS485 | Odvozeno, jen simulace |
 | X1/X3-HAC a HAC-S | HTTP u kompatibilního firmwaru, Modbus TCP, USB RS485 | Simulace |
@@ -160,7 +160,7 @@ Pokud je nastavená integrace `solax_modbus`, přidání této integrace nabídn
 
 ## Omezení
 
-- Zatím neověřeno na skutečném střídači. To platí i pro připojení přes USB RS485: je testované proti simulovanému střídači na pseudoterminálu, ne na skutečné lince.
+- Ověření na hardwaru má omezený rozsah. USB RS485 jsme testovali se simulovaným střídačem na pseudoterminálu. Chování wallboxu při nabíjení zatím čeká na ověření.
 - Chybné mapování registru, které dává věrohodné hodnoty, kontroly věrohodnosti neodhalí.
 - Dálkové řízení Gen3 a síťové střídače nejsou podporované.
 

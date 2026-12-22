@@ -47,6 +47,8 @@ Status codes 0–5 indicate available, preparing, charging, finishing, fault and
 
 **Evidence.** A redacted idle X3-EVC 11 kW response (dongle 3.007.04, type 1, controller 1.13) had 101 words, plausible phase voltages, zero current and power and a nonzero lifetime count. The test fixture preserves the measurement fields. **Data[0], Data[1] and Data[26] all read zero at idle. Their meanings during charging and the firmware cutoff are unverified.** G1 HTTP has no confirmed fault bitfield. G2 temperature, fault words, nonzero charging values, Modbus maps and all commands are based on community observations and synthetic tests. Check against the charger display before using statistics or automations.
 
+Home Assistant also loaded 17 read-only entities from this model. Successive idle polls updated the voltages and heartbeat while the separately configured Modbus TCP inverter continued reporting. No commands were sent to either device.
+
 ## Optional controls
 
 **Off by default.** Enable controls only with the owner's permission. The switch means charging is enabled. Turning it on from Stop selects Green, preserving any already active mode. Turning it off selects Stop. Selecting Fast may draw from the grid. ECO can supplement PV from the grid. Green waits for sufficient surplus according to the wallbox settings. Use the status sensor to tell whether the vehicle is drawing power. The integration leaves RFID, activation, phase and load-balancing settings alone.

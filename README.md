@@ -9,7 +9,7 @@ Local integration for SolaX hybrid and AC/Fit inverters over **Modbus TCP** (Poc
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00.svg?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/developer089)
 [![SolarML pilot](https://img.shields.io/badge/SolarML-join%20the%20pilot-F7B500.svg)](https://solarml.cz/en/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)
 
-> **Early development version — not yet tested on real hardware.** The register map follows the SolaX Modbus documents and the long-running community integration; it is verified against a simulator in the tests. Reports with diagnostics are welcome. Requires **Home Assistant 2026.5 or newer**.
+> **Early development version.** Local reads have been observed on an X3-Hybrid G4 over Modbus TCP and an idle X3-EVC G1 over HTTP. Controls have only been tested against simulators. Reports with redacted diagnostics are welcome. Requires **Home Assistant 2026.5 or newer**.
 
 ## Smarter control with SolarML (pilot program)
 
@@ -37,7 +37,7 @@ Add **SolaX EV Charger (X1/X3-EVC, HAC)** separately. For local HTTP, use the ch
 
 | Model | Connections where available | Verification |
 |---|---|---|
-| X3-EVC G1 11 kW | HTTP, Modbus TCP, USB RS485 | Idle HTTP sample verified. Other cases simulated |
+| X3-EVC G1 11 kW | HTTP, Modbus TCP, USB RS485 | Live HTTP polling while idle, 17 sensors. Other cases simulated |
 | X1-EVC G1 7.2 kW, X3-EVC G1 22 kW | HTTP, Modbus TCP, USB RS485 | Simulated |
 | X1/X3-EVC with G2 firmware | G2 HTTP layout, Modbus TCP, USB RS485 | Inferred, simulated |
 | X1/X3-HAC and HAC-S | HTTP on compatible firmware, Modbus TCP, USB RS485 | Simulated |
@@ -174,7 +174,7 @@ If `solax_modbus` is set up, adding this integration offers to **take over its e
 
 ## Limitations
 
-- Not yet verified on real hardware. This includes the USB RS485 connection: it is tested against a simulated inverter on a pseudo-terminal, not on a real line.
+- Hardware coverage is limited. USB RS485 has been tested with a simulated inverter on a pseudo-terminal. Charger behavior during charging still needs verification.
 - A wrong register mapping that yields plausible values cannot be detected by plausibility checks.
 - Gen3 remote control and PV-only inverters are not supported.
 
