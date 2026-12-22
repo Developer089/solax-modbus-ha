@@ -490,11 +490,10 @@ def build_spec(
     step: float | None = None
     gaps: tuple[tuple[float, float], ...] = ()
 
-    if cls in INSTANT_CLASSES or cls in COUNTER_CLASSES:
-        # The charger decodes two words and validates the high word. A low
-        # word of 0xffff (6553.5 kWh) is a real reading before rollover.
-        if info.key != "evc_energy_total":
-            sentinels.update(_COMMON_SENTINELS)
+    # The charger decodes two words and validates the high word. A low
+    # word of 0xffff (6553.5 kWh) is a real reading before rollover.
+    if (cls in INSTANT_CLASSES or cls in COUNTER_CLASSES) and info.key != "evc_energy_total":
+        sentinels.update(_COMMON_SENTINELS)
 
     if cls is SensorClass.POWER:
         scale = 0.001 if unit == "kW" else 1.0
@@ -854,6 +853,12 @@ class DataValidator:
                 ):
                     tentative[key] = replace(self._states[key])
         hard = sum(1 for _, is_hard in poll.rejections if is_hard)
+        # A charger reports one complete sample. Its lifetime counter must
+        # be trustworthy even on restore and on repeated bad readings.
+        bad_total = any(r.key == "evc_energy_total" for r, _ in poll.rejections)
+        if bad_total and "evc_energy_total" not in poll.evidence_tags:
+            poll.evidence.append("evc_energy_total: invalid charger lifetime reading")
+            poll.evidence_tags.append("evc_energy_total")
         evidence = poll.evidence if self.config.enabled else []
         quarantined = self.config.enabled and (
             hard >= self.config.quarantine_threshold or bool(evidence)
@@ -866,11 +871,14 @@ class DataValidator:
             self._update_pairs(numbers, poll, tentative)
 
         if quarantined:
-            # Discard the whole poll. Only the observation of persisting lower
-            # counter values survives, so a genuine simultaneous reset of
-            # several counters can still be recognised over time.
+            # Keep reset observations, but do not publish any of the sample.
             for key, st in tentative.items():
                 real = self._states[key]
+                if bad_total and key == "evc_energy_total":
+                    # Preserve the jump timer so a real meter replacement
+                    # can still be rebased without publishing the jump.
+                    real.candidate, real.candidate_at = st.candidate, st.candidate_at
+                    real.candidate_since, real.candidate_count = st.candidate_since, st.candidate_count
                 real.low, real.low_since, real.low_at = st.low, st.low_since, st.low_at
                 if key in self._counter_power:
                     # Time passed: count the poll at the full power limit.
@@ -1903,7 +1911,7 @@ class DataValidator:
             self._accept_counter(spec, st, value, poll)
             return
         st.clear_candidate()  # a held jump did not persist
-        if last - value <= COUNTER_JITTER + _ABS_TOL:
+        if key != "evc_energy_total" and last - value <= COUNTER_JITTER + _ABS_TOL:
             st.clear_low()
             return  # rounding jitter: hold, not a rejection
 

@@ -118,3 +118,15 @@ def test_charger_can_cross_a_low_word_boundary() -> None:
         result = validator.process(sample(3666, value), START + timedelta(seconds=30 * n))
         if n:
             assert result.values[TOTAL] == value
+
+
+def test_quarantine_still_allows_a_real_meter_replacement_to_rebase() -> None:
+    for replacement in (0.0, 9000.0):
+        validator = make()
+        now, _ = charging_session(validator, 10)
+        before = validator.current_values()[TOTAL]
+        for seconds in (0, 10, 3590, 3600):
+            result = validator.process(sample(0, replacement), now + timedelta(seconds=seconds))
+            assert result.quarantined == (seconds < 3600)
+            assert result.values[TOTAL] == before
+        assert validator.snapshot()["keys"][TOTAL]["raw_value"] == replacement

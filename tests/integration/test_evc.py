@@ -187,6 +187,30 @@ async def test_legacy_charger_baseline_is_kept_on_upgrade(hass, dongle, valid_ti
     dongle.data[14] = 40000
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert entry.runtime_data.data["evc_energy_total"] == 2054.1
+    assert entry.runtime_data.last_success is None
+    assert "evc_status" not in entry.runtime_data.data
+    dongle.data[14] = 20541
+    await refresh(hass, entry.runtime_data)
+    assert entry.runtime_data.last_success is not None
+
+
+@pytest.mark.parametrize("bad_count", [0, 20540, 40000])
+async def test_repeated_bad_energy_cannot_publish_new_session_data(hass, dongle, bad_count):
+    entry = (await submit(hass, dongle))["result"]
+    runtime = entry.runtime_data
+    await refresh(hass, runtime)
+    before = runtime.last_success
+    dongle.data[14] = bad_count
+    dongle.data[12] = 70
+    for _ in range(3):
+        await refresh(hass, runtime)
+        assert not runtime.last_update_success
+        assert runtime.last_success == before
+        assert runtime.data["evc_energy_session"] == 0
+        assert runtime.data["evc_energy_total"] == 2054.1
+    dongle.data[14] = 20541
+    await refresh(hass, runtime)
+    assert runtime.last_update_success
 
 
 def entity(hass, entry, domain, key):

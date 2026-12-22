@@ -168,6 +168,10 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if result.quarantined:
                 # A corrupted sample: nothing of it is published and the
                 # heartbeat does not advance.
+                if self.data is None and result.values[TOTAL] is not None:
+                    # Keep polling after a reset during downtime, so its
+                    # confirmation timer survives initial setup.
+                    return {TOTAL: result.values[TOTAL]}
                 raise UpdateFailed("Implausible EV charger reading")
             values = {**values, **result.values}
             self.last_success = now
