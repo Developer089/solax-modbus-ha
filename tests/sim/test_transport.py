@@ -169,6 +169,30 @@ async def test_dropped_connection_is_retried() -> None:
     assert inverter.client.stats.reconnects >= 1
 
 
+async def test_repeated_reconnects_are_spaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dongle that drops every connection is not hit by back-to-back reconnects."""
+    server = await _serve(SolaxSimulator("g4", "x1"))
+    client = ModbusClient("127.0.0.1", server.port, timeout=1.0, retries=5, request_gap=0)
+    server.faults.drop_next = 100
+    delays: list[float] = []
+
+    async def record(delay: float) -> None:
+        delays.append(delay)
+
+    monkeypatch.setattr(
+        "custom_components.solax_hybrid_modbus.modbus.asyncio.sleep", record
+    )
+    try:
+        with pytest.raises(ModbusConnectionError):
+            await client.read_input(0, 1)
+    finally:
+        monkeypatch.undo()
+        await client.close()
+        await server.stop()
+    assert client.stats.reconnects == 6
+    assert delays == [0.5, 1.0, 2.0, 2.0]
+
+
 async def test_silent_inverter_times_out() -> None:
     sim = SolaxSimulator("g4", "x1")
     server = await _serve(sim)

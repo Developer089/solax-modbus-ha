@@ -61,6 +61,10 @@ STRICTNESS_LEVELS: Final = ("relaxed", "normal", "strict")
 DEFAULT_SCAN_INTERVAL: Final = 10
 MIN_SCAN_INTERVAL: Final = 5
 MAX_SCAN_INTERVAL: Final = 300
+# After this many failed polls in a row the polling interval doubles with every
+# further failure, up to MAX_BACKOFF_INTERVAL seconds. A success restores it.
+BACKOFF_AFTER_FAILURES: Final = 3
+MAX_BACKOFF_INTERVAL: Final = 60
 DEFAULT_TIMEOUT: Final = 3
 MIN_TIMEOUT: Final = 1
 MAX_TIMEOUT: Final = 10

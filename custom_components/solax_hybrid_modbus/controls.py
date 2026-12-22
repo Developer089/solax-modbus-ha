@@ -331,8 +331,7 @@ class SolaxControls:
 
     def _refresh_due(self) -> bool:
         elapsed = time.monotonic() - self.remote_last_sent
-        interval = min(self.remote_duration_s / 2, self.coordinator.update_interval.total_seconds()
-                       if self.coordinator.update_interval else 10)
+        interval = min(self.remote_duration_s / 2, self.coordinator.poll_interval.total_seconds())
         return elapsed >= max(interval, 4)
 
     def lease_expired(self) -> bool:

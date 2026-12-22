@@ -18,6 +18,7 @@ from . import repairs
 from .catalog import CLASS_OVERRIDES, FieldInfo, build_field_infos
 from .registers import derived_sources
 from .const import (
+    BACKOFF_AFTER_FAILURES,
     CONF_FILTER_ENABLED,
     CONF_GRACE_PERIOD,
     CONF_GRID_MAX_POWER,
@@ -34,6 +35,7 @@ from .const import (
     DEFAULT_STRICTNESS,
     DOMAIN,
     MANY_REJECTIONS_WINDOW,
+    MAX_BACKOFF_INTERVAL,
     STORAGE_KEY,
     STORAGE_VERSION,
     STORE_SAVE_DELAY,
@@ -101,6 +103,10 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 seconds=int(options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
             ),
         )
+        assert self.update_interval is not None
+        # The configured interval; update_interval grows during an outage.
+        self.poll_interval: timedelta = self.update_interval
+        self.failed_polls = 0
         self.inverter = inverter
         rated_kw = float(options.get(CONF_RATED_POWER, DEFAULT_RATED_POWER) or 0)
         self.rated_power_w, self.rated_power_source = resolve_rated_power(
@@ -150,6 +156,18 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._rejection_times.popleft()
         return len(self._rejection_times)
 
+    def _poll_failed(self) -> None:
+        """Poll less often while the device does not answer."""
+        self.failed_polls += 1
+        doublings = min(self.failed_polls - BACKOFF_AFTER_FAILURES, 10)
+        if doublings > 0:
+            limit = max(self.poll_interval, timedelta(seconds=MAX_BACKOFF_INTERVAL))
+            self.update_interval = min(self.poll_interval * 2**doublings, limit)
+
+    def _poll_succeeded(self) -> None:
+        self.failed_polls = 0
+        self.update_interval = self.poll_interval
+
     async def _async_update_data(self) -> dict[str, Any]:
         """Read, validate and return the inverter data."""
         now = dt_util.utcnow()
@@ -162,11 +180,13 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:  # noqa: BLE001 - every read failure is a comm failure
             _LOGGER.debug("Reading %s failed: %s", self.config_entry.title, err,
                           exc_info=not isinstance(err, (ModbusError, OSError, TimeoutError)))
+            self._poll_failed()
             self.validator.on_comm_failure(now)
             if self.validator.any_available(now):
                 return self.validator.current_values()
             raise UpdateFailed(f"Error reading inverter data: {err}") from err
 
+        self._poll_succeeded()
         self.last_raw = dict(raw)
         result = await self._async_validate(raw, now)
         self.last_success = now

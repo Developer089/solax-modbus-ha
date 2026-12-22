@@ -58,6 +58,11 @@ FC_WRITE_MULTIPLE: Final = 0x10
 MAX_READ_COUNT: Final = 100
 MAX_WRITE_COUNT: Final = 60
 
+# Pause before the second and later reconnects of one request (network only).
+# The first retry is immediate: it repairs a connection that was merely stale.
+RETRY_DELAY: Final = 0.5
+MAX_RETRY_DELAY: Final = 2.0
+
 EXCEPTION_NAMES: Final = {
     1: "illegal function",
     2: "illegal data address",
@@ -300,6 +305,10 @@ class ModbusClient:
                         raise
                     attempt += 1
                     _LOGGER.debug("Modbus request failed (%s), retrying", err)
+                    if attempt > 1 and self.framing in FRAMINGS:
+                        await asyncio.sleep(
+                            min(RETRY_DELAY * 2 ** (attempt - 2), MAX_RETRY_DELAY)
+                        )
 
     async def _pause(self) -> None:
         wait = self._last_request_end + self.request_gap - time.monotonic()
