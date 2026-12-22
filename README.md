@@ -31,6 +31,20 @@ SolaX Hybrid Modbus:
 
 See [data validation](docs/data-validation.md) for the rules, [architecture](docs/architecture.md) for the design and [research](docs/research.md) (Czech) for the register map and reported problems.
 
+## SolaX EV chargers
+
+Add **SolaX EV Charger (X1/X3-EVC, HAC)** separately. For local HTTP, use the charger's own WiFi dongle address and its **registration number** from the dongle label or the communication module in SolaXCloud. The wallbox serial and inverter dongle number are different. Leave the inverter link in place. HTTP carries the password in clear text, so use a trusted LAN.
+
+| Model | Connections where available | Verification |
+|---|---|---|
+| X3-EVC G1 11 kW | HTTP, Modbus TCP, USB RS485 | Idle HTTP sample verified. Other cases simulated |
+| X1-EVC G1 7.2 kW, X3-EVC G1 22 kW | HTTP, Modbus TCP, USB RS485 | Simulated |
+| X1/X3-EVC with G2 firmware | G2 HTTP layout, Modbus TCP, USB RS485 | Inferred, simulated |
+| X1/X3-HAC and HAC-S | HTTP on compatible firmware, Modbus TCP, USB RS485 | Simulated |
+| A1/J1/C1/C3-HAC | Same G2 maps where supported | Model codes and synthetic data only |
+
+Read-only by default. Monitoring includes status, mode, total and phase power, current, voltage, energy, temperature, faults and last successful read. HTTP polls every 10 seconds by default. Optional controls are experimental and have only been tested with simulators. See [protocol, setup and SolarML mapping](docs/ev-charger.md) for limits and firmware differences.
+
 ## Supported inverters
 
 | Generation | Examples | Read | Settings | Remote control |
@@ -96,7 +110,7 @@ Copy `custom_components/solax_hybrid_modbus` into `/config/custom_components/` (
 
 ## Configuration
 
-The first step asks how the inverter is connected: **Network** (dongle or RS485-to-Ethernet converter) or **USB RS485 adapter**.
+Choose an inverter connection or [EV charger](#solax-ev-chargers). The following settings apply to inverters.
 
 | Field | Default | Meaning |
 |---|---|---|

@@ -1,5 +1,11 @@
 # Changelog
 
+## Neuvolněno / Unreleased — 0.2.0 planned
+
+- Add SolaX EV Charger entries with automatic model detection, local dongle HTTP, Modbus TCP and USB RS485. The existing inverter entries keep their settings.
+- Add charging, phase, energy, temperature, fault and heartbeat sensors, English and Czech setup, redacted diagnostics and an example SolarML measurement profile.
+- Optional start/stop, mode and Fast current limit controls default to off. Writes require readback. Only idle HTTP telemetry has been checked against a real X3-EVC G1. Other maps and all commands require hardware confirmation.
+
 ## 0.1.2 — 2026-12-22
 
 - New connection: **USB RS485 adapter** on the Home Assistant host (Modbus RTU on a serial port). The setup first asks for the connection type (network or USB); the USB form lists the serial ports from the Home Assistant USB helper with `/dev/serial/by-id/` paths first, and a path can be typed. Settings: port, baud rate (9600 / 19200 / 115200, default 19200 for Gen4+), parity, stop bits, unit ID. The connection test reads the serial number as for the network.

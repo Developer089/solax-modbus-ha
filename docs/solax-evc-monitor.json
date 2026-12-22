@@ -1,0 +1,169 @@
+{
+  "schema_version": 2,
+  "id": "solax-evc-monitor",
+  "revision": 1,
+  "label": "SolaX EV Charger (měření)",
+  "device_kind": "evse",
+  "compatibility": {
+    "integration": "solax_hybrid_modbus",
+    "origin": "hacs",
+    "source": "https://github.com/Developer089/solax-modbus-ha",
+    "integration_versions": [
+      "0.1.2"
+    ],
+    "transport": "local",
+    "hardware_validation": "pending"
+  },
+  "roles": {
+    "vehicle_state": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_status"
+      },
+      "transforms": [
+        {
+          "op": "map",
+          "values": {
+            "available": "idle",
+            "preparing": "connected",
+            "charging": "charging",
+            "finishing": "connected",
+            "faulted": "error",
+            "suspended_ev": "connected",
+            "suspended_evse": "connected",
+            "paused": "connected",
+            "start_delay": "connected",
+            "stopping": "connected"
+          },
+          "other": "unknown"
+        }
+      ]
+    },
+    "power_w": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_power"
+      }
+    },
+    "energy_total_wh": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_energy_total"
+      },
+      "optional": true
+    },
+    "energy_session_wh": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_energy_session"
+      },
+      "optional": true
+    },
+    "heartbeat": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "last_successful_poll"
+      },
+      "optional": true
+    },
+    "fault": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_fault"
+      },
+      "optional": true,
+      "transforms": [
+        {
+          "op": "map",
+          "values": {
+            "clear": "none",
+            "fault": "fault"
+          },
+          "other": "unknown"
+        }
+      ]
+    },
+    "phase_power_l1_w": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_power_l1"
+      },
+      "optional": true
+    },
+    "phase_current_l1_a": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_current_l1"
+      },
+      "optional": true
+    },
+    "phase_voltage_l1_v": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_voltage_l1"
+      },
+      "optional": true
+    },
+    "phase_power_l2_w": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_power_l2"
+      },
+      "optional": true
+    },
+    "phase_current_l2_a": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_current_l2"
+      },
+      "optional": true
+    },
+    "phase_voltage_l2_v": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_voltage_l2"
+      },
+      "optional": true
+    },
+    "phase_power_l3_w": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_power_l3"
+      },
+      "optional": true
+    },
+    "phase_current_l3_a": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_current_l3"
+      },
+      "optional": true
+    },
+    "phase_voltage_l3_v": {
+      "selector": {
+        "domain": "sensor",
+        "unique_id_prefix": "evc-",
+        "translation_key": "evc_voltage_l3"
+      },
+      "optional": true
+    }
+  },
+  "freshness": {
+    "stale_after_s": 60
+  },
+  "actions": {}
+}

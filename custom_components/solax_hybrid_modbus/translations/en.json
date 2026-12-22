@@ -2,11 +2,49 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect to a SolaX hybrid inverter",
-        "description": "Readings are validated before they reach Home Assistant, so spikes, drops and garbage frames do not end up in the statistics. Only one Modbus client should talk to the inverter at a time.",
+        "title": "Choose a SolaX device",
         "menu_options": {
-          "network": "Network: Pocket WiFi/LAN dongle or RS485-to-Ethernet converter",
-          "usb": "USB RS485 adapter connected to this Home Assistant"
+          "network": "Inverter via network (dongle or RS485 gateway)",
+          "usb": "Inverter via USB RS485 adapter",
+          "ev_charger": "SolaX EV Charger (X1/X3-EVC, HAC)"
+        }
+      },
+      "ev_charger": {
+        "title": "SolaX EV Charger (EVC / HAC)",
+        "menu_options": {
+          "ev_http": "WiFi dongle (local HTTP)",
+          "ev_tcp": "Modbus TCP",
+          "ev_usb": "USB RS485 (Modbus RTU)"
+        }
+      },
+      "ev_http": {
+        "title": "SolaX EV Charger (EVC / HAC)",
+        "description": "Use the charger's own WiFi dongle on a trusted LAN. HTTP sends the password in clear text. Setup only reads data.",
+        "data": {
+          "host": "Dongle address",
+          "password": "Dongle registration number"
+        },
+        "data_description": {
+          "password": "Find the dongle SN on its label or in SolaXCloud. If changed, enter the local password."
+        }
+      },
+      "ev_tcp": {
+        "title": "SolaX EV Charger – Modbus TCP",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "unit": "Modbus unit ID"
+        }
+      },
+      "ev_usb": {
+        "title": "SolaX EV Charger – USB RS485",
+        "description": "Use a free RS485 port with no other master. Match the charger settings.",
+        "data": {
+          "device": "Serial port",
+          "baudrate": "Baud rate",
+          "parity": "Parity",
+          "stopbits": "Stop bits",
+          "unit": "Modbus unit ID"
         }
       },
       "network": {
@@ -113,19 +151,33 @@
       }
     },
     "error": {
+      "invalid_auth": "The dongle rejected the password. Check the dongle registration number.",
+      "unsupported_charger": "Unknown charger, incompatible firmware or missing local API. Check the model and connection type.",
+      "charger_unreachable": "Cannot reach the charger. Check the address, port and connection settings.",
       "cannot_connect": "Cannot connect to the inverter. Check the host, port, framing and unit ID (USB: the serial port, baud rate, the A/B wires, and that no other Modbus master is on the line), and that no other Modbus client is connected.",
       "unsupported_model": "The inverter answered, but its serial number belongs to a model this integration does not support (PV-only inverters use another register map). Choose the generation manually only if you are sure.",
       "unknown": "Unexpected error.",
       "legacy_entry_loaded": "Disable the SolaX Modbus entry first; it still talks to the inverter."
     },
     "abort": {
-      "already_configured": "This inverter is already configured.",
+      "already_configured": "This device is already configured.",
       "reconfigure_successful": "The connection was changed.",
-      "unique_id_mismatch": "Another inverter answers at this address."
+      "unique_id_mismatch": "Another device answers at this address."
     }
   },
   "options": {
     "step": {
+      "ev_charger": {
+        "title": "EV charger options",
+        "data": {
+          "scan_interval": "Polling interval",
+          "timeout": "Request timeout",
+          "controls_enabled": "Enable charger controls"
+        },
+        "data_description": {
+          "controls_enabled": "Experimental. Allow changes to charging mode and the Fast current limit. The switch starts in Green. Enable only with the owner's permission."
+        }
+      },
       "init": {
         "title": "SolaX Hybrid Modbus options",
         "data": {
@@ -200,6 +252,63 @@
   },
   "entity": {
     "sensor": {
+      "evc_status": {
+        "name": "Charging status",
+        "state": {
+          "available": "Available",
+          "preparing": "Preparing",
+          "charging": "Charging",
+          "finishing": "Finishing",
+          "faulted": "Fault",
+          "out_of_service": "Out of service",
+          "reserved": "Reserved",
+          "suspended_ev": "Suspended by vehicle",
+          "suspended_evse": "Suspended by charger",
+          "updating": "Updating",
+          "card_activation": "Card activation",
+          "start_delay": "Delayed start",
+          "paused": "Paused",
+          "stopping": "Stopping",
+          "occupied": "Occupied",
+          "waiting": "Waiting for response",
+          "discharging": "Discharging",
+          "phase_switching": "Switching phases",
+          "unknown": "Unknown"
+        }
+      },
+      "evc_mode": {
+        "name": "Charging mode",
+        "state": {
+          "stop": "Stop",
+          "fast": "Fast",
+          "eco": "ECO",
+          "green": "Green",
+          "unknown": "Unknown"
+        }
+      },
+      "evc_fault": {
+        "name": "Charger fault",
+        "state": {
+          "clear": "No fault reported",
+          "fault": "Fault",
+          "unknown": "Unknown"
+        }
+      },
+      "evc_fault_code": {
+        "name": "Fault code"
+      },
+      "evc_temperature": {
+        "name": "Board temperature"
+      },
+      "evc_power": {
+        "name": "Charging power"
+      },
+      "evc_energy_session": {
+        "name": "Session energy"
+      },
+      "evc_energy_total": {
+        "name": "Charging energy total"
+      },
       "inverter_voltage": {
         "name": "Inverter voltage"
       },
@@ -542,9 +651,39 @@
       },
       "grid_voltage_l3": {
         "name": "Grid voltage L3 (meter)"
+      },
+      "evc_voltage_l1": {
+        "name": "Voltage L1"
+      },
+      "evc_current_l1": {
+        "name": "Charging current L1"
+      },
+      "evc_power_l1": {
+        "name": "Charging power L1"
+      },
+      "evc_voltage_l2": {
+        "name": "Voltage L2"
+      },
+      "evc_current_l2": {
+        "name": "Charging current L2"
+      },
+      "evc_power_l2": {
+        "name": "Charging power L2"
+      },
+      "evc_voltage_l3": {
+        "name": "Voltage L3"
+      },
+      "evc_current_l3": {
+        "name": "Charging current L3"
+      },
+      "evc_power_l3": {
+        "name": "Charging power L3"
       }
     },
     "number": {
+      "evc_current_limit": {
+        "name": "Fast current limit"
+      },
       "battery_charge_max_current": {
         "name": "Battery charge current limit"
       },
@@ -589,6 +728,15 @@
       }
     },
     "select": {
+      "evc_mode": {
+        "name": "Charging mode",
+        "state": {
+          "stop": "Stop",
+          "fast": "Fast",
+          "eco": "ECO",
+          "green": "Green"
+        }
+      },
       "charger_use_mode": {
         "name": "Work mode",
         "state": {
@@ -640,6 +788,9 @@
       }
     },
     "switch": {
+      "evc_charging": {
+        "name": "Enable charging (start in Green)"
+      },
       "selfuse_night_charge_enable": {
         "name": "Self use: charge from grid"
       },
@@ -697,6 +848,15 @@
     }
   },
   "exceptions": {
+    "evc_disabled": {
+      "message": "Charger controls are disabled."
+    },
+    "evc_unconfirmed": {
+      "message": "The charger setting could not be verified. Check the charger before retrying."
+    },
+    "evc_limit": {
+      "message": "Too many changes in the last hour. Stop remains available."
+    },
     "write_failed": {
       "message": "Writing {entity} to the inverter failed: {error}"
     },

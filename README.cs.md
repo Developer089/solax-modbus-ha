@@ -31,6 +31,20 @@ SolaX Hybrid Modbus:
 
 Pravidla: [kontrola dat](docs/data-validation.md#česky), návrh: [architektura](docs/architecture.md), mapa registrů a hlášené problémy: [rešerše](docs/research.md).
 
+## Wallboxy SolaX
+
+Přidejte samostatný záznam **SolaX EV Charger (X1/X3-EVC, HAC)**. Pro místní HTTP zadejte adresu vlastního WiFi donglu wallboxu a jeho **registrační číslo** ze štítku nebo z detailu komunikačního modulu v SolaXCloud. Sériové číslo wallboxu i číslo donglu střídače jsou jiné údaje. Propojení se střídačem ponechte zapojené. HTTP posílá heslo nešifrovaně, proto používejte jen důvěryhodnou síť.
+
+| Model | Připojení podle výbavy a firmwaru | Ověření |
+|---|---|---|
+| X3-EVC G1 11 kW | HTTP, Modbus TCP, USB RS485 | Ověřen vzorek HTTP v klidu. Ostatní případy simulované |
+| X1-EVC G1 7,2 kW, X3-EVC G1 22 kW | HTTP, Modbus TCP, USB RS485 | Simulace |
+| X1/X3-EVC s firmwarem G2 | Mapa HTTP pro G2, Modbus TCP, USB RS485 | Odvozeno, jen simulace |
+| X1/X3-HAC a HAC-S | HTTP u kompatibilního firmwaru, Modbus TCP, USB RS485 | Simulace |
+| A1/J1/C1/C3-HAC | Stejné mapy G2 podle dostupnosti rozhraní | Jen kódy modelů a syntetická data |
+
+Ve výchozím stavu integrace jen čte. Zobrazuje stav, režim, celkový a fázový výkon, proudy, napětí, energie, teplotu, poruchy a čas posledního úspěšného čtení. Výchozí interval je 10 sekund. Volitelné ovládání je experimentální a ověřené pouze na simulátorech. Podrobnosti najdete v [popisu protokolu a návrhu napojení na SolarML](docs/ev-charger.md).
+
 ## Podporované střídače
 
 | Generace | Příklady | Čtení | Nastavení | Dálkové řízení |
@@ -96,7 +110,7 @@ Zkopírujte `custom_components/solax_hybrid_modbus` do `/config/custom_component
 
 ## Nastavení
 
-První krok se ptá na způsob připojení: **Síť** (dongle nebo převodník RS485 na Ethernet) nebo **USB převodník RS485**.
+Nejdřív vyberte připojení střídače nebo [wallbox](#wallboxy-solax). Následující nastavení platí pro střídače.
 
 | Položka | Výchozí | Význam |
 |---|---|---|

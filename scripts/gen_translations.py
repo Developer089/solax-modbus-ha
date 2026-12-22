@@ -15,6 +15,14 @@ COMPONENT = ROOT / "custom_components" / "solax_hybrid_modbus"
 
 # key: (English, Czech)
 SENSORS: dict[str, tuple[str, str]] = {
+    "evc_status": ("Charging status", "Stav nabíjení"),
+    "evc_mode": ("Charging mode", "Režim nabíjení"),
+    "evc_fault": ("Charger fault", "Porucha wallboxu"),
+    "evc_fault_code": ("Fault code", "Kód poruchy"),
+    "evc_temperature": ("Board temperature", "Teplota desky"),
+    "evc_power": ("Charging power", "Nabíjecí výkon"),
+    "evc_energy_session": ("Session energy", "Energie nabíjecí relace"),
+    "evc_energy_total": ("Charging energy total", "Energie nabíjení celkem"),
     "inverter_voltage": ("Inverter voltage", "Napětí střídače"),
     "inverter_current": ("Inverter current", "Proud střídače"),
     "inverter_power": ("Inverter power", "Výkon střídače"),
@@ -92,7 +100,29 @@ for n in (1, 2, 3):
     SENSORS[f"eps_power_l{n}"] = (f"EPS apparent power L{n}", f"Zdánlivý výkon EPS L{n}")
     SENSORS[f"grid_voltage_l{n}"] = (f"Grid voltage L{n} (meter)", f"Napětí sítě L{n} (elektroměr)")
 
+for n in range(1, 4):
+    SENSORS[f"evc_voltage_l{n}"] = (f"Voltage L{n}", f"Napětí L{n}")
+    SENSORS[f"evc_current_l{n}"] = (f"Charging current L{n}", f"Nabíjecí proud L{n}")
+    SENSORS[f"evc_power_l{n}"] = (f"Charging power L{n}", f"Nabíjecí výkon L{n}")
+
 STATES: dict[str, dict[str, tuple[str, str]]] = {
+    "evc_mode": {
+        "stop": ("Stop", "Stop"), "fast": ("Fast", "Fast"),
+        "eco": ("ECO", "ECO"), "green": ("Green", "Green"),
+    },
+    "evc_fault": {"clear": ("No fault reported", "Bez hlášené poruchy"), "fault": ("Fault", "Porucha")},
+    "evc_status": {
+        "available": ("Available", "K dispozici"), "preparing": ("Preparing", "Příprava"),
+        "charging": ("Charging", "Nabíjení"), "finishing": ("Finishing", "Dokončování"),
+        "faulted": ("Fault", "Porucha"), "out_of_service": ("Out of service", "Mimo provoz"),
+        "reserved": ("Reserved", "Rezervováno"), "suspended_ev": ("Suspended by vehicle", "Pozastaveno vozidlem"),
+        "suspended_evse": ("Suspended by charger", "Pozastaveno wallboxem"),
+        "updating": ("Updating", "Aktualizace"), "card_activation": ("Card activation", "Aktivace kartou"),
+        "start_delay": ("Delayed start", "Odložený start"), "paused": ("Paused", "Pozastaveno"),
+        "stopping": ("Stopping", "Zastavování"), "occupied": ("Occupied", "Obsazeno"),
+        "waiting": ("Waiting for response", "Čekání na odpověď"), "discharging": ("Discharging", "Vybíjení"),
+        "phase_switching": ("Switching phases", "Přepínání fází"),
+    },
     "run_mode": {
         "waiting": ("Waiting", "Čekání"),
         "checking": ("Checking", "Kontrola"),
@@ -140,6 +170,7 @@ STATES: dict[str, dict[str, tuple[str, str]]] = {
 UNKNOWN = ("Unknown", "Neznámý")
 
 NUMBERS: dict[str, tuple[str, str]] = {
+    "evc_current_limit": ("Fast current limit", "Limit proudu v režimu Fast"),
     "battery_charge_max_current": ("Battery charge current limit", "Max. nabíjecí proud baterie"),
     "battery_discharge_max_current": ("Battery discharge current limit", "Max. vybíjecí proud baterie"),
     "export_control_user_limit": ("Export limit", "Limit dodávky do sítě"),
@@ -156,6 +187,7 @@ NUMBERS: dict[str, tuple[str, str]] = {
     "remote_control_lease": ("Remote control lease", "Platnost dálkového řízení bez obnovy"),
 }
 SELECTS: dict[str, tuple[tuple[str, str], dict[str, tuple[str, str]]]] = {
+    "evc_mode": (SENSORS["evc_mode"], STATES["evc_mode"]),
     "charger_use_mode": (("Work mode", "Pracovní režim"), {
         "self_use": ("Self use", "Vlastní spotřeba"),
         "feedin_priority": ("Feed-in priority", "Přednostní dodávka do sítě"),
@@ -188,6 +220,7 @@ SELECTS: dict[str, tuple[tuple[str, str], dict[str, tuple[str, str]]]] = {
     }),
 }
 SWITCHES = {
+    "evc_charging": ("Enable charging (start in Green)", "Povolit nabíjení (start v režimu Green)"),
     "selfuse_night_charge_enable": ("Self use: charge from grid", "Vlastní spotřeba: nabíjení ze sítě"),
     "charge_and_discharge_period2_enable": ("Second charge period", "Druhé období nabíjení"),
 }
@@ -220,11 +253,23 @@ TEXT = {
             "generation": "Leave on auto-detect; the model is recognised from the serial number.",
             "phases": "Used only when a generation is chosen manually.",
         },
-        "user_title": "Connect to a SolaX hybrid inverter",
+        "user_title": "Choose a SolaX device",
+        "ev_charger": {
+            "title": "SolaX EV Charger (EVC / HAC)",
+            "description": "Use the charger's own WiFi dongle on a trusted LAN. HTTP sends the password in clear text. Setup only reads data.",
+            "data": {"host": "Dongle address", "password": "Dongle registration number"},
+            "data_description": {"password": "Find the dongle SN on its label or in SolaXCloud. If changed, enter the local password."},
+        },
+        "ev_options": {
+            "title": "EV charger options",
+            "data": {"scan_interval": "Polling interval", "timeout": "Request timeout", "controls_enabled": "Enable charger controls"},
+            "data_description": {"controls_enabled": "Experimental. Allow changes to charging mode and the Fast current limit. The switch starts in Green. Enable only with the owner's permission."},
+        },
         "user_desc": "Readings are validated before they reach Home Assistant, so spikes, drops and garbage frames do not end up in the statistics. Only one Modbus client should talk to the inverter at a time.",
         "menu": {
-            "network": "Network: Pocket WiFi/LAN dongle or RS485-to-Ethernet converter",
-            "usb": "USB RS485 adapter connected to this Home Assistant",
+            "network": "Inverter via network (dongle or RS485 gateway)",
+            "usb": "Inverter via USB RS485 adapter",
+            "ev_charger": "SolaX EV Charger (X1/X3-EVC, HAC)",
         },
         "network_title": "Network connection",
         "usb_title": "USB RS485 adapter",
@@ -255,15 +300,18 @@ TEXT = {
         "controls": "Enable inverter controls",
         "controls_desc": "Selects, numbers, switches and times that write settings to the inverter. Off: the integration only reads.",
         "errors": {
+            "invalid_auth": "The dongle rejected the password. Check the dongle registration number.",
+            "unsupported_charger": "Unknown charger, incompatible firmware or missing local API. Check the model and connection type.",
+            "charger_unreachable": "Cannot reach the charger. Check the address, port and connection settings.",
             "cannot_connect": "Cannot connect to the inverter. Check the host, port, framing and unit ID (USB: the serial port, baud rate, the A/B wires, and that no other Modbus master is on the line), and that no other Modbus client is connected.",
             "unsupported_model": "The inverter answered, but its serial number belongs to a model this integration does not support (PV-only inverters use another register map). Choose the generation manually only if you are sure.",
             "unknown": "Unexpected error.",
             "legacy_entry_loaded": "Disable the SolaX Modbus entry first; it still talks to the inverter.",
         },
         "abort": {
-            "already_configured": "This inverter is already configured.",
+            "already_configured": "This device is already configured.",
             "reconfigure_successful": "The connection was changed.",
-            "unique_id_mismatch": "Another inverter answers at this address.",
+            "unique_id_mismatch": "Another device answers at this address.",
         },
         "options_title": "SolaX Hybrid Modbus options",
         "options_data": {
@@ -303,6 +351,9 @@ TEXT = {
             "many_rejections": ("Many invalid readings from {title}", "{count} readings were rejected in the last hour. Make sure only one Modbus client talks to the inverter, check the dongle firmware and the connection, or lower the filter strictness in the options."),
         },
         "exceptions": {
+            "evc_disabled": "Charger controls are disabled.",
+            "evc_unconfirmed": "The charger setting could not be verified. Check the charger before retrying.",
+            "evc_limit": "Too many changes in the last hour. Stop remains available.",
             "write_failed": "Writing {entity} to the inverter failed: {error}",
             "readback_failed": "Reading {entity} from the inverter failed: {error}",
             "readback_mismatch": "The inverter reports {actual} for {entity} after writing {requested}. Some settings need the settings lock to be unlocked first.",
@@ -325,11 +376,23 @@ TEXT = {
             "generation": "Ponechte automatickou detekci; model se pozná podle sériového čísla.",
             "phases": "Použije se jen při ruční volbě generace.",
         },
-        "user_title": "Připojení k hybridnímu střídači SolaX",
+        "user_title": "Vyberte zařízení SolaX",
+        "ev_charger": {
+            "title": "SolaX EV Charger (EVC / HAC)",
+            "description": "Použijte vlastní WiFi dongle wallboxu v důvěryhodné síti. HTTP posílá heslo nešifrovaně. Při nastavení se data pouze čtou.",
+            "data": {"host": "Adresa donglu", "password": "Registrační číslo donglu"},
+            "data_description": {"password": "SN donglu najdete na jeho štítku nebo v SolaXCloud. Pokud jste místní heslo změnili, zadejte nové heslo."},
+        },
+        "ev_options": {
+            "title": "Možnosti wallboxu",
+            "data": {"scan_interval": "Interval čtení", "timeout": "Časový limit dotazu", "controls_enabled": "Povolit ovládání wallboxu"},
+            "data_description": {"controls_enabled": "Experimentální. Povolí změny režimu a limitu proudu pro Fast. Přepínač spouští režim Green. Zapněte jen se souhlasem majitele."},
+        },
         "user_desc": "Hodnoty se ověřují dříve, než se dostanou do Home Assistantu, takže špičky, propady a poškozené rámce nekončí ve statistikách. Se střídačem má komunikovat vždy jen jeden Modbus klient.",
         "menu": {
-            "network": "Síť: Pocket WiFi/LAN dongle nebo převodník RS485 na Ethernet",
-            "usb": "USB převodník RS485 připojený k tomuto Home Assistantu",
+            "network": "Střídač přes síť (dongle nebo převodník RS485 na Ethernet)",
+            "usb": "Střídač přes USB převodník RS485",
+            "ev_charger": "SolaX EV Charger (X1/X3-EVC, HAC)",
         },
         "network_title": "Připojení po síti",
         "usb_title": "USB převodník RS485",
@@ -360,15 +423,18 @@ TEXT = {
         "controls": "Zapnout ovládání střídače",
         "controls_desc": "Výběry, čísla, přepínače a časy, které zapisují nastavení do střídače. Vypnuto: integrace jen čte.",
         "errors": {
+            "invalid_auth": "Dongle odmítl heslo. Zkontrolujte registrační číslo donglu.",
+            "unsupported_charger": "Neznámý wallbox, nepodporovaný firmware nebo chybějící místní API. Ověřte model a typ připojení.",
+            "charger_unreachable": "Wallbox není dostupný. Zkontrolujte adresu, port a parametry připojení.",
             "cannot_connect": "Nelze se připojit ke střídači. Zkontrolujte adresu, port, rámcování a unit ID (USB: sériový port, rychlost, vodiče A/B a že na lince není jiný Modbus master) a že není připojený jiný Modbus klient.",
             "unsupported_model": "Střídač odpověděl, ale jeho sériové číslo patří modelu, který tato integrace nepodporuje (síťové střídače bez baterie mají jinou mapu registrů). Generaci volte ručně, jen pokud si jste jistí.",
             "unknown": "Neočekávaná chyba.",
             "legacy_entry_loaded": "Nejdřív zakažte záznam SolaX Modbus; stále komunikuje se střídačem.",
         },
         "abort": {
-            "already_configured": "Tento střídač už je nastavený.",
+            "already_configured": "Toto zařízení už je nastavené.",
             "reconfigure_successful": "Připojení bylo změněno.",
-            "unique_id_mismatch": "Na této adrese odpovídá jiný střídač.",
+            "unique_id_mismatch": "Na této adrese odpovídá jiné zařízení.",
         },
         "options_title": "Možnosti SolaX Hybrid Modbus",
         "options_data": {
@@ -409,6 +475,9 @@ TEXT = {
             "many_rejections": ("Mnoho neplatných hodnot ze střídače {title}", "Za poslední hodinu bylo odmítnuto {count} hodnot. Ověřte, že se střídačem komunikuje jen jeden Modbus klient, zkontrolujte firmware donglu a připojení, případně snižte přísnost filtru v možnostech."),
         },
         "exceptions": {
+            "evc_disabled": "Ovládání wallboxu je vypnuté.",
+            "evc_unconfirmed": "Nastavení se nepodařilo ověřit. Před dalším pokusem zkontrolujte wallbox.",
+            "evc_limit": "Příliš mnoho změn za poslední hodinu. Zastavení je stále dostupné.",
             "write_failed": "Zápis {entity} do střídače selhal: {error}",
             "readback_failed": "Čtení {entity} ze střídače selhalo: {error}",
             "readback_mismatch": "Po zápisu {requested} hlásí střídač pro {entity} hodnotu {actual}. Některá nastavení vyžadují nejdřív odemknout zámek nastavení.",
@@ -435,8 +504,25 @@ def build(lang: str) -> dict:
     return {
         "config": {
             "step": {
-                "user": {"title": t["user_title"], "description": t["user_desc"],
-                         "menu_options": t["menu"]},
+                "user": {"title": t["user_title"], "menu_options": t["menu"]},
+                "ev_charger": {
+                    "title": t["ev_charger"]["title"],
+                    "menu_options": {
+                        "ev_http": ("WiFi dongle (local HTTP)", "WiFi dongle (místní HTTP)")[i],
+                        "ev_tcp": "Modbus TCP", "ev_usb": "USB RS485 (Modbus RTU)",
+                    },
+                },
+                "ev_http": t["ev_charger"],
+                "ev_tcp": {
+                    "title": "SolaX EV Charger – Modbus TCP",
+                    "data": {k: t["conn_data"][k] for k in ("host", "port", "unit")},
+                },
+                "ev_usb": {
+                    "title": "SolaX EV Charger – USB RS485",
+                    "description": ("Use a free RS485 port with no other master. Match the charger settings.",
+                                    "Použijte volný port RS485 bez dalšího masteru. Parametry musí odpovídat wallboxu.")[i],
+                    "data": {k: t["usb_data"][k] for k in ("device", "baudrate", "parity", "stopbits", "unit")},
+                },
                 "network": {"title": t["network_title"], "description": t["user_desc"], **conn},
                 "usb": {"title": t["usb_title"], "description": t["usb_desc"], **usb},
                 "reconfigure": {"title": t["reconf_title"], "menu_options": t["reconf_menu"]},
@@ -455,7 +541,8 @@ def build(lang: str) -> dict:
             "abort": t["abort"],
         },
         "options": {
-            "step": {"init": {"title": t["options_title"], "data": t["options_data"],
+            "step": {"ev_charger": t["ev_options"],
+                     "init": {"title": t["options_title"], "data": t["options_data"],
                               "data_description": t["options_desc"]}},
             "error": {"grace_too_short": t["grace_too_short"]},
         },

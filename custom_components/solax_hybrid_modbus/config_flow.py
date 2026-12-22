@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -14,14 +15,16 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
-from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
     CONF_BAUDRATE,
     CONF_CONTROLS_ENABLED,
     CONF_DEVICE,
+    CONF_DEVICE_TYPE,
     CONF_FILTER_ENABLED,
     CONF_FRAMING,
     CONF_GENERATION,
@@ -57,6 +60,8 @@ from .const import (
     DEFAULT_UNIT,
     DEFAULT_ZERO_POWER_WHEN_OFFLINE,
     DOMAIN,
+    EV_CHARGER,
+    EVC_SAMPLES,
     GENERATION_AUTO,
     GENERATION_CHOICES,
     MAX_GRACE_PERIOD,
@@ -74,6 +79,8 @@ from .const import (
     PHASE_CHOICES,
     STRICTNESS_LEVELS,
 )
+from .evc import ChargerClient, ChargerError, InvalidAuth, UnsupportedCharger
+from .evc_modbus import ChargerModbus
 from .inverter import SolaxInverter
 from .legacy import LEGACY_DOMAIN, legacy_host, legacy_hub_name, legacy_serial_port
 from .modbus import (
@@ -192,13 +199,13 @@ async def async_serial_ports(hass: HomeAssistant) -> dict[str, str]:
     return {path: ports[path] for path in by_id_first}
 
 
-def serial_schema(defaults: dict[str, Any], ports: dict[str, str]) -> vol.Schema:
+def serial_schema(defaults: dict[str, Any], ports: dict[str, str], *, charger: bool = False) -> vol.Schema:
     """Return the schema of the USB RS485 (serial port) form."""
     device = defaults.get(CONF_DEVICE) or next(iter(ports), vol.UNDEFINED)
     options = [selector.SelectOptionDict(value=path, label=label) for path, label in ports.items()]
     if device is not vol.UNDEFINED and device not in ports:
         options.insert(0, selector.SelectOptionDict(value=device, label=device))
-    return vol.Schema(
+    schema = vol.Schema(
         {
             vol.Required(CONF_DEVICE, default=device): selector.SelectSelector(
                 selector.SelectSelectorConfig(
@@ -238,19 +245,24 @@ def serial_schema(defaults: dict[str, Any], ports: dict[str, str]) -> vol.Schema
         }
     )
 
+    if charger:
+        return vol.Schema({k: v for k, v in schema.schema.items() if k not in (CONF_GENERATION, CONF_PHASES)})
+    return schema
 
-def normalize_serial(user_input: dict[str, Any]) -> dict[str, Any]:
+
+def normalize_serial(user_input: dict[str, Any], *, charger: bool = False) -> dict[str, Any]:
     """Normalize the serial port input."""
-    return {
+    data = {
         CONF_FRAMING: FRAMING_RTU_SERIAL,
         CONF_DEVICE: str(user_input[CONF_DEVICE]).strip(),
         CONF_BAUDRATE: int(user_input[CONF_BAUDRATE]),
         CONF_PARITY: PARITY_OPTIONS[user_input[CONF_PARITY]],
         CONF_STOPBITS: int(user_input[CONF_STOPBITS]),
         CONF_UNIT: int(user_input[CONF_UNIT]),
-        CONF_GENERATION: user_input[CONF_GENERATION],
-        CONF_PHASES: user_input[CONF_PHASES],
     }
+    if not charger:
+        data.update({k: user_input[k] for k in (CONF_GENERATION, CONF_PHASES)})
+    return data
 
 
 def normalize_connection(user_input: dict[str, Any]) -> dict[str, Any]:
@@ -267,6 +279,10 @@ def normalize_connection(user_input: dict[str, Any]) -> dict[str, Any]:
 
 def build_inverter(data: dict[str, Any], options: dict[str, Any] | None = None) -> SolaxInverter:
     """Create an (unconnected) inverter object for the entry data."""
+    return SolaxInverter(build_modbus_client(data, options))
+
+
+def build_modbus_client(data: dict[str, Any], options: dict[str, Any] | None = None) -> ModbusClient:
     options = options or {}
     timeout = float(options.get(CONF_TIMEOUT, DEFAULT_TIMEOUT))
     retries = int(options.get(CONF_RETRIES, DEFAULT_RETRIES))
@@ -291,7 +307,16 @@ def build_inverter(data: dict[str, Any], options: dict[str, Any] | None = None) 
             timeout=timeout,
             retries=retries,
         )
-    return SolaxInverter(client)
+    return client
+
+
+def build_charger(hass: HomeAssistant, data, options) -> ChargerClient | ChargerModbus:
+    if CONF_FRAMING in data:
+        return ChargerModbus(build_modbus_client(data, {**options, CONF_RETRIES: 0}))
+    return ChargerClient(
+        async_get_clientsession(hass), data[CONF_HOST], data[CONF_PASSWORD],
+        options.get(CONF_TIMEOUT, DEFAULT_TIMEOUT),
+    )
 
 
 async def async_identify(data: dict[str, Any], options: dict[str, Any] | None = None) -> SolaxInverter:
@@ -341,10 +366,80 @@ class SolaxConfigFlow(ConfigFlow, domain=DOMAIN):
         return data, inverter, {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose how the inverter is connected."""
+        """Choose the device and connection."""
         return self.async_show_menu(
-            step_id="user", menu_options=[CONNECTION_NETWORK, CONNECTION_USB]
+            step_id="user", menu_options=[CONNECTION_NETWORK, CONNECTION_USB, EV_CHARGER]
         )
+
+    async def async_step_ev_charger(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id=EV_CHARGER, menu_options=["ev_http", "ev_tcp", "ev_usb"]
+        )
+
+    async def async_step_ev_http(self, user_input: dict | None = None) -> ConfigFlowResult:
+        return await self._charger_connection("ev_http", user_input)
+
+    async def async_step_ev_tcp(self, user_input: dict | None = None) -> ConfigFlowResult:
+        return await self._charger_connection("ev_tcp", user_input)
+
+    async def async_step_ev_usb(self, user_input: dict | None = None) -> ConfigFlowResult:
+        return await self._charger_connection("ev_usb", user_input)
+
+    async def _charger_connection(self, step: str, user_input: dict | None) -> ConfigFlowResult:
+        """Only read live data when adding a charger or changing its connection."""
+        entry = self._get_reconfigure_entry() if self.source == "reconfigure" else None
+        defaults = dict(entry.data) if entry else {}
+        errors = {}
+        if user_input is not None:
+            defaults = dict(user_input)
+            if step == "ev_usb":
+                data = normalize_serial(user_input, charger=True)
+                defaults = data
+            elif step == "ev_tcp":
+                data = {CONF_HOST: user_input[CONF_HOST].strip(), CONF_FRAMING: FRAMING_TCP,
+                        CONF_PORT: int(user_input[CONF_PORT]), CONF_UNIT: int(user_input[CONF_UNIT])}
+            else:
+                data = {CONF_HOST: user_input[CONF_HOST].strip(), CONF_PASSWORD: user_input[CONF_PASSWORD].strip()}
+            data[CONF_DEVICE_TYPE] = EV_CHARGER
+            try:
+                if step == "ev_http" and not data[CONF_PASSWORD]:
+                    raise InvalidAuth
+                client = build_charger(self.hass, data, {})
+                try:
+                    charger, values = await client.read()
+                finally:
+                    await client.close()
+            except InvalidAuth:
+                errors["base"] = "invalid_auth"
+            except UnsupportedCharger:
+                errors["base"] = "unsupported_charger"
+            except ChargerError:
+                errors["base"] = "charger_unreachable"
+            else:
+                await self.async_set_unique_id(charger.uid)
+                if entry:
+                    self._abort_if_unique_id_mismatch(reason="unique_id_mismatch")
+                else:
+                    self._abort_if_unique_id_configured()
+                # Reuse the connection test for first refresh. No second POST on setup.
+                self.hass.data.setdefault(EVC_SAMPLES, {})[charger.uid] = (time.monotonic(), charger, values)
+                if entry:
+                    return self.async_update_reload_and_abort(entry, data=data)
+                return self.async_create_entry(title=f"SolaX {charger.model}", data=data)
+        defaults.setdefault(CONF_UNIT, 70)
+        if step == "ev_usb":
+            schema = serial_schema(defaults, await async_serial_ports(self.hass), charger=True)
+        else:
+            fields = {vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, vol.UNDEFINED)): str}
+            if step == "ev_tcp":
+                fields[vol.Required(CONF_PORT, default=defaults.get(CONF_PORT, DEFAULT_PORT))] = _number(1, 65535)
+                fields[vol.Required(CONF_UNIT, default=defaults[CONF_UNIT])] = _number(1, 247)
+            else:
+                fields[vol.Required(CONF_PASSWORD)] = selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                )
+            schema = vol.Schema(fields)
+        return self.async_show_form(step_id=step, errors=errors, data_schema=schema)
 
     async def async_step_network(
         self, user_input: dict[str, Any] | None = None
@@ -447,7 +542,9 @@ class SolaxConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Change the connection of an existing entry: network or USB RS485."""
+        """Change the connection of an existing entry."""
+        if self._get_reconfigure_entry().data.get(CONF_DEVICE_TYPE) == EV_CHARGER:
+            return await self.async_step_ev_charger()
         return self.async_show_menu(
             step_id="reconfigure",
             menu_options=["reconfigure_network", "reconfigure_usb"],
@@ -578,6 +675,8 @@ class SolaxOptionsFlow(OptionsFlowWithReload):
         """Manage the options."""
         errors: dict[str, str] = {}
         current = dict(self.config_entry.options)
+        if self.config_entry.data.get(CONF_DEVICE_TYPE) == EV_CHARGER:
+            return await self.async_step_ev_charger(user_input)
         if user_input is not None:
             options, error = normalize_options(user_input)
             if error is None:
@@ -587,3 +686,24 @@ class SolaxOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="init", data_schema=options_schema(current), errors=errors
         )
+
+    async def async_step_ev_charger(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Keep charger options independent of the inverter register map."""
+        if user_input is not None:
+            return self.async_create_entry(data={
+                CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                CONF_TIMEOUT: int(user_input[CONF_TIMEOUT]),
+                CONF_CONTROLS_ENABLED: user_input[CONF_CONTROLS_ENABLED],
+            })
+        opt = self.config_entry.options.get
+        return self.async_show_form(step_id=EV_CHARGER, data_schema=vol.Schema({
+            vol.Required(
+                CONF_SCAN_INTERVAL, default=opt(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+            ): _number(DEFAULT_SCAN_INTERVAL, MAX_SCAN_INTERVAL, unit="s"),
+            vol.Required(CONF_TIMEOUT, default=opt(CONF_TIMEOUT, DEFAULT_TIMEOUT)): _number(
+                MIN_TIMEOUT, MAX_TIMEOUT, unit="s"
+            ),
+            vol.Required(
+                CONF_CONTROLS_ENABLED, default=opt(CONF_CONTROLS_ENABLED, DEFAULT_CONTROLS_ENABLED)
+            ): selector.BooleanSelector(),
+        }))

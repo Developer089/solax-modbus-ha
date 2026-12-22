@@ -41,7 +41,7 @@ async def _start(hass: HomeAssistant, connection: str = "network") -> dict[str, 
     """Start a user flow and choose the connection type in the menu."""
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["network", "usb"]
+    assert result["menu_options"] == ["network", "usb", "ev_charger"]
     return await hass.config_entries.flow.async_configure(
         result["flow_id"], {"next_step_id": connection}
     )

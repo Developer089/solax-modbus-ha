@@ -20,6 +20,9 @@ CONTROL_PLATFORMS: Final = [
 ]
 
 MANUFACTURER: Final = "SolaX Power"
+CONF_DEVICE_TYPE: Final = "device_type"
+EV_CHARGER: Final = "ev_charger"
+EVC_SAMPLES: Final = f"{DOMAIN}.evc_samples"
 
 CONF_FRAMING: Final = "framing"  # "tcp" | "rtu_over_tcp" | "rtu_serial"
 CONF_DEVICE: Final = "device"  # serial port path (USB RS485 adapter)

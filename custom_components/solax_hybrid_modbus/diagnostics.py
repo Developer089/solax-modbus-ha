@@ -16,15 +16,16 @@ from typing import Any
 import serialx
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
-from homeassistant.const import CONF_HOST
+from homeassistant.const import CONF_HOST, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_DEVICE
 from .coordinator import SolaxConfigEntry
+from .evc_coordinator import ChargerCoordinator
 from .modbus import FRAMING_RTU_SERIAL
 from .sensor import rejection_as_dict
 
-TO_REDACT = {CONF_HOST, "unique_id", "title", "serial_number", "serial", "legacy_name",
+TO_REDACT = {CONF_HOST, CONF_PASSWORD, "unique_id", "title", "serial_number", "serial", "legacy_name",
              "hub_name", "entities"}
 BY_ID_DIR = "/dev/serial/by-id/"
 
@@ -82,6 +83,14 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
     runtime = entry.runtime_data
+    if isinstance(runtime, ChargerCoordinator):
+        return _jsonable({
+            "entry": async_redact_data(entry.as_dict(), TO_REDACT | {CONF_DEVICE}),
+            "model": runtime.charger.model,
+            "last_successful_poll": runtime.last_success,
+            "data": runtime.data,
+            "supported_settings": sorted(runtime.settings),
+        })
     coordinator = runtime.coordinator
     inverter = runtime.inverter
     validator = coordinator.validator

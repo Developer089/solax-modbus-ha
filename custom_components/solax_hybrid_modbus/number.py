@@ -13,6 +13,9 @@ from .coordinator import SolaxConfigEntry, SolaxCoordinator
 from .remote import MAX_DURATION_S, MAX_LEASE_S, MIN_DURATION_S
 from .settings import NUMBER, Setting
 
+from .evc_coordinator import ChargerCoordinator
+from .evc_entity import ChargerCurrent
+
 PARALLEL_UPDATES = 1
 
 _DEVICE_CLASS = {
@@ -32,6 +35,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the number entities."""
+    if isinstance(entry.runtime_data, ChargerCoordinator):
+        async_add_entities([ChargerCurrent(entry.runtime_data)])
+        return
     runtime = entry.runtime_data
     controls = runtime.controls
     if controls is None:

@@ -28,6 +28,9 @@ from .coordinator import SolaxConfigEntry, SolaxCoordinator
 from .entity import SolaxEntity
 from .validation import Rejection, SensorClass
 
+from .evc_coordinator import ChargerCoordinator
+from .evc_entity import charger_sensors
+
 PARALLEL_UPDATES = 0
 
 MAX_RECENT_ATTRIBUTES = 10
@@ -49,6 +52,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the sensors of a config entry."""
+    if isinstance(entry.runtime_data, ChargerCoordinator):
+        async_add_entities(charger_sensors(entry.runtime_data))
+        return
     coordinator = entry.runtime_data.coordinator
     zero_power = bool(
         entry.options.get(CONF_ZERO_POWER_WHEN_OFFLINE, DEFAULT_ZERO_POWER_WHEN_OFFLINE)

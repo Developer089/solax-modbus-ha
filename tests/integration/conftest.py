@@ -53,6 +53,7 @@ class FakeClient:
     def __init__(self, host: str, port: int, unit: int = 1, framing: str = "tcp",
                  timeout: float = 3.0, retries: int = 1, request_gap: float = 0.05) -> None:
         self.host, self.port, self.unit, self.framing = host, port, unit, framing
+        self.retries = retries
         self.stats = TransportStats()
         self.closed = False
         FakeClient.instances.append(self)
