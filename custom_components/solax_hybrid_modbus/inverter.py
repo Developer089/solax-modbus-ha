@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 import logging
+import re
 from typing import Any
 
 from .anchors import BlockGuard, exception_bytes, find_shift
@@ -76,13 +77,17 @@ def _frame_record(
     block: Any, regs: Sequence[int], failures: list[Any], unit: int, shift: int | None
 ) -> dict[str, Any]:
     """Describe a rejected block for diagnostics (registers, no serial number)."""
+    # A foreign answer embedded in a runtime block can itself contain an
+    # ASCII serial number. Hex and decoded word values are reversible.
+    data = b"".join((r & 0xFFFF).to_bytes(2, "big") for r in regs)
+    identifying = re.search(rb"[A-Z0-9]{8,}", data) is not None
     record: dict[str, Any] = {
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
         "table": block.table,
         "address": hex(block.address),
         "count": block.count,
-        "registers": " ".join(f"{r & 0xFFFF:04x}" for r in regs),
-        "anchors": {f.key: f.detail for f in failures},
+        "registers": None if identifying else " ".join(f"{r & 0xFFFF:04x}" for r in regs),
+        "anchors": {f.key: None if identifying else f.detail for f in failures},
     }
     if shift is not None:
         record["shift_bytes"] = shift
@@ -129,7 +134,7 @@ class SolaxInverter:
         regs = await self.client.read_holding(SERIAL_ADDRESS, SERIAL_WORDS)
         serial = decode_ascii(regs)
         if not plausible_serial(serial):
-            raise UnsupportedModelError(f"no serial number in registers 0x00-0x06 ({serial!r})")
+            raise UnsupportedModelError("no serial number in registers 0x00-0x06")
         self.serial = serial
         self._serial_checked_at = self.client.stats.reconnects
         if generation:

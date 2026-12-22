@@ -177,6 +177,23 @@ async def test_two_differently_corrupted_answers_discard_the_poll() -> None:
         await server.stop()
 
 
+async def test_serial_response_inside_a_rejected_block_is_not_exported_as_hex() -> None:
+    sim, server, inverter = await _setup()
+    try:
+        def inject_serial(regs):
+            regs[:7] = [sim.holding[i] for i in range(7)]
+            return regs
+
+        _corrupt_block(server, inverter, "inverter_frequency_l1", inject_serial)
+        await inverter.read_runtime_data()
+        frame = inverter.frame_diagnostics()["last_rejected_frame"]
+        assert frame["registers"] is None
+        assert frame["anchors"] and all(v is None for v in frame["anchors"].values())
+    finally:
+        await inverter.close()
+        await server.stop()
+
+
 async def test_a_repeating_unknown_status_code_is_passed_on_and_then_no_longer_checked() -> None:
     sim, server, inverter = await _setup()
     try:
