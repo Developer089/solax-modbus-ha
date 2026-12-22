@@ -464,6 +464,8 @@ def _counter_kind(info: SensorInfo) -> str:
     PV counters use the PV limit, battery counters the BAT limit, and import,
     export, load and meter counters the GRID limit.
     """
+    if info.key == "evc_energy_total":
+        return "AC"
     kind = _norm_kind(info.kind)
     if kind == "PV":
         return "PV"
@@ -486,7 +488,10 @@ def build_spec(
     gaps: tuple[tuple[float, float], ...] = ()
 
     if cls in INSTANT_CLASSES or cls in COUNTER_CLASSES:
-        sentinels.update(_COMMON_SENTINELS)
+        # The charger decodes two words and validates the high word. A low
+        # word of 0xffff (6553.5 kWh) is a real reading before rollover.
+        if info.key != "evc_energy_total":
+            sentinels.update(_COMMON_SENTINELS)
 
     if cls is SensorClass.POWER:
         scale = 0.001 if unit == "kW" else 1.0
@@ -1668,6 +1673,10 @@ class DataValidator:
             min_step = self.config.min_energy_step_kwh
         elapsed = (now - since).total_seconds() if since is not None else 0.0
         rate = spec.max_rate_per_hour or 0.0
+        if spec.key == "evc_energy_total":
+            # Preserve the charger's physical bound across restarts and
+            # gaps, when an integral of measured power is unavailable.
+            return rate * max(0.0, elapsed) / 3600 + ENERGY_INTEGRAL_SLACK_KWH
         return max(
             min_step,
             rate * max(0.0, elapsed) / 3600 * self.config.effective_energy_margin,

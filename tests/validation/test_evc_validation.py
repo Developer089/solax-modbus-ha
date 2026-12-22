@@ -96,3 +96,25 @@ def test_a_lifetime_drop_of_the_charger_never_reaches_the_statistics() -> None:
     result = validator.process(sample(3666, 0.0), now)
     assert result.quarantined
     assert result.values[TOTAL] == before
+
+
+def test_restored_energy_is_limited_by_the_charger_even_without_power_history() -> None:
+    validator = make()
+    now, _ = charging_session(validator, 10)
+    before = validator.current_values()[TOTAL]
+    saved = validator.snapshot()
+    for gap, jump in [(0, 0.5), (3600, 30)]:
+        restored = make()
+        at = now + timedelta(seconds=gap)
+        restored.restore(saved, at)
+        result = restored.process(sample(0, before + jump), at)
+        assert result.values[TOTAL] == before
+        assert any(r.key == TOTAL for r in result.rejections)
+
+
+def test_charger_can_cross_a_low_word_boundary() -> None:
+    validator = make()
+    for n, value in enumerate([6553.4, 6553.4, 6553.5, 6553.6]):
+        result = validator.process(sample(3666, value), START + timedelta(seconds=30 * n))
+        if n:
+            assert result.values[TOTAL] == value
