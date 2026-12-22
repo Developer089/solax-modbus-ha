@@ -1,8 +1,8 @@
 """Confirmation of a suspicious poll by a second read (pure, no Home Assistant).
 
-A poll the validator would discard, or one in which a value that was fine in
-the previous poll is rejected, is read again at once, before anything is
-published:
+The onset of quarantine, fresh corruption evidence or a newly rejected key
+triggers one immediate reread before publication. Persistent hard rejections
+without new evidence do not double traffic on every poll:
 
 * a corrupted answer does not repeat itself, so a clean second read is used
   instead of the first: no value is delayed and nothing is lost;
@@ -69,9 +69,11 @@ def _rejected(raw: Mapping[str, Any], result: ValidationResult, at: datetime,
 
 
 def _suspicious(result: ValidationResult, before: set[str]) -> bool:
-    """A discarded poll, or a rejection of a value that was fine in the last poll."""
-    if result.quarantined:
+    """Retry fresh evidence or a newly rejected key, including the whole poll."""
+    if result.evidence:
         return True
+    # Quarantine adds "*". Retry its onset, but not every poll of the
+    # same persistent hard rejections without fresh corruption evidence.
     return any(r.key not in before for r in result.rejections)
 
 

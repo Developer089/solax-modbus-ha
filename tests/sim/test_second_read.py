@@ -19,6 +19,33 @@ from .test_fuzz import POLL_S, make, run_polls
 START = datetime(2026, 6, 15, 11, 0, tzinfo=TZ)
 
 
+async def test_persistent_hard_rejections_do_not_double_every_poll() -> None:
+    validator = DataValidator(
+        [SensorInfo(k, "C", "AC") for k in ("a", "b", "c")], ValidationConfig(), TZ
+    )
+    clean = {"a": 20, "b": 20, "c": 20}
+    validator.process(clean, START)
+    reader = SecondReader()
+    raw = clean | {"a": 40, "b": 40}
+    for n in range(1, 12):
+        now = START + timedelta(seconds=n * 10)
+
+        async def read(raw=raw, now=now):
+            return dict(raw), now + timedelta(seconds=1)
+
+        result = await reader.validate(validator, raw, now, read)
+        assert result.result.quarantined
+        assert result.result.values == clean
+    assert reader.stats.rereads == 1
+
+    async def recover():
+        return clean, now + timedelta(seconds=11)
+
+    outcome = await reader.validate(validator, raw | {"c": 500}, now + timedelta(seconds=10), recover)
+    assert reader.stats.rereads == 2
+    assert not outcome.result.quarantined
+
+
 async def test_repeated_counter_pair_conflict_cannot_advance_energy() -> None:
     validator = DataValidator(
         [SensorInfo("total_yield", "kWh", "AC"), SensorInfo("today_s_yield", "kWh", "AC"),
