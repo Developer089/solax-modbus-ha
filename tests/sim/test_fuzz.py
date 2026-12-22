@@ -61,7 +61,10 @@ WEAKLY_CHECKED = frozenset({
     "eps_voltage_l3", "eps_current_l1", "eps_current_l2", "eps_current_l3",
     "battery_1_current_charge",
 })
-MAX_WEAK_LEAKS = 25  # per simulated day with ~500 corrupted frames
+# At most 5 % of the corrupted frames (about 25 of 500 per simulated day),
+# not counting a one-register block such as bus_volt on X1 models, which has
+# no neighbour and no relation that a corruption could break.
+MAX_WEAK_LEAK_SHARE = 0.05
 
 MODELS = [("g4", "x3"), ("g4", "x1"), ("g5", "x3"), ("g3", "x3")]
 
@@ -194,9 +197,11 @@ def test_fuzz_day_leaks_no_nonsense_and_rejects_nothing_valid(
     run_polls(v, sim, at(0), DAY_POLLS, fuzz)
     assert fuzz.corrupted > 400
     strong = [leak for leak in fuzz.leaks if leak[0] not in WEAKLY_CHECKED]
-    weak = [leak for leak in fuzz.leaks if leak[0] in WEAKLY_CHECKED]
+    # A block of one register has no neighbour whose damage could show.
+    alone = {f.key for block in sim.blocks if block.count == 1 for f in block.fields}
+    weak = [leak for leak in fuzz.leaks if leak[0] in WEAKLY_CHECKED and leak[0] not in alone]
     assert strong == [], strong[:10]
-    assert len(weak) <= MAX_WEAK_LEAKS, weak
+    assert len(weak) <= MAX_WEAK_LEAK_SHARE * fuzz.corrupted, weak
     assert fuzz.false_rejections == [], fuzz.false_rejections[:5]
     assert v.stats.disabled_checks == {}
 

@@ -36,9 +36,11 @@ from .evc import (
     ChargerClient,
     ChargerError,
     UnsupportedCharger,
+    charger_measurements,
 )
 from .evc_modbus import ChargerModbus
 from .settings import EEPROM_WRITES_PER_HOUR
+from .validation import DataValidator, ValidationConfig
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,14 +78,50 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._lock = asyncio.Lock()
         self._writes: dict[str, deque[float]] = {MODE: deque(), CURRENT: deque()}
         self._store = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}")
-        self._baseline: dict[str, float] = {}
+        self._stored: dict[str, Any] = {}
+        # The shared validation layer (validation.py, consistency.py), built
+        # once the charger and its rated power are known.
+        self.validator: DataValidator | None = None
 
     @property
     def enabled(self) -> bool:
         return self.config_entry.options.get(CONF_CONTROLS_ENABLED) is True
 
     async def _async_setup(self) -> None:
-        self._baseline = await self._store.async_load() or {}
+        self._stored = await self._store.async_load() or {}
+
+    def _validator(self, now: datetime) -> DataValidator:
+        if self.validator is not None:
+            return self.validator
+        validator = DataValidator(
+            charger_measurements(self.charger.phases),
+            ValidationConfig(rated_power_w=round(self.charger.kw * 1000)),
+            dt_util.get_default_time_zone(),
+        )
+        stored = self._stored
+        if isinstance(stored.get("validator"), dict):
+            validator.restore(stored["validator"], now)
+        elif TOTAL in stored and "time" in stored:
+            # Store of 0.2.0 and earlier: the lifetime energy and its time.
+            saved = dt_util.utc_from_timestamp(stored["time"]).isoformat()
+            validator.restore(
+                {
+                    "version": 1,
+                    "saved_at": saved,
+                    "keys": {TOTAL: {"value": stored[TOTAL], "raw_value": stored[TOTAL],
+                                     "accepted_at": saved, "offset": 0.0}},
+                },
+                now,
+            )
+        self.validator = validator
+        return validator
+
+    def is_value_available(self, key: str) -> bool:
+        """Whether the validator holds a current value of a measurement."""
+        validator = self.validator
+        if validator is None or key not in validator.specs:
+            return True
+        return validator.is_available(key, dt_util.utcnow())
 
     async def _live(self) -> dict[str, Any]:
         charger, values = await self.client.read()
@@ -105,19 +143,20 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else:
                     values = await self._live()
             except ChargerError:
+                if self.validator is not None:
+                    self.validator.on_comm_failure(dt_util.utcnow())
                 raise UpdateFailed(
                     "Cannot read EV charger. Check connection, password and firmware."
                 ) from None
             now = dt_util.utcnow()
-            if self._baseline:
-                elapsed = max(0, now.timestamp() - self._baseline["time"])
-                increase = values[TOTAL] - self._baseline[TOTAL]
-                if not 0 <= increase <= self.charger.kw * 1.2 * elapsed / 3600 + 0.2:
-                    raise UpdateFailed("Implausible EV charger lifetime energy")
-            changed = values[TOTAL] != self._baseline.get(TOTAL)
-            self._baseline = {TOTAL: values[TOTAL], "time": now.timestamp()}
-            if changed:
-                self._store.async_delay_save(lambda: self._baseline, STORE_SAVE_DELAY)
+            validator = self._validator(now)
+            result = validator.process(values, now)
+            self._store.async_delay_save(self._snapshot, STORE_SAVE_DELAY)
+            if result.quarantined:
+                # A corrupted sample: nothing of it is published and the
+                # heartbeat does not advance.
+                raise UpdateFailed("Implausible EV charger reading")
+            values = {**values, **result.values}
             self.last_success = now
             if self.enabled and time.monotonic() >= self._settings_due:
                 self._settings_due = time.monotonic() + 60
@@ -130,8 +169,12 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_shutdown(self) -> None:
         await super().async_shutdown()
         await self.client.close()
-        if self._baseline:
-            await self._store.async_save(self._baseline)
+        if self.validator is not None:
+            await self._store.async_save(self._snapshot())
+
+    def _snapshot(self) -> dict[str, Any]:
+        assert self.validator is not None
+        return {"validator": self.validator.snapshot()}
 
     def _check_enabled(self) -> None:
         if not self.enabled or self.config_entry.runtime_data is not self:

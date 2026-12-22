@@ -95,3 +95,38 @@ async def test_diagnostics_of_a_usb_entry(
     assert transport["framing"] == "rtu_serial"
     assert transport["device"] == expected
     assert (transport["baudrate"], transport["parity"], transport["stopbits"]) == (9600, "N", 1)
+
+
+async def test_a_corrupted_answer_is_read_again_and_shown_in_diagnostics(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator, freezer
+) -> None:
+    """A flipped bit in a phase power: the second read is published, nothing else."""
+    coordinator = ready.runtime_data.coordinator
+    phase = next(f for f in coordinator.inverter.fields if f.key == "inverter_power_l1")
+    original = sim.read
+    corrupted = []
+
+    def read_once_corrupted(function: int, address: int, count: int):
+        result = original(function, address, count)
+        if not corrupted and function == 4 and address <= phase.address < address + count:
+            corrupted.append(address)
+            result = list(result)
+            result[phase.address - address] ^= 0x0800  # +2048 W
+        return result
+
+    with patch.object(sim, "read", read_once_corrupted):
+        await poll(hass, freezer)
+    assert corrupted
+    assert coordinator.data["inverter_power_l1"] == pytest.approx(
+        sim.truth()["inverter_power_l1"], abs=1
+    )
+    stats = coordinator.second_reader.stats
+    assert (stats.rereads, stats.first_read_discarded) == (1, 1)
+    diag = await async_get_config_entry_diagnostics(hass, ready)
+    checks = diag["frame_checks"]
+    assert checks["second_reads"]["first_read_discarded"] == 1
+    assert checks["last_rejected_poll"]["outcome"].startswith("first read discarded")
+    assert "inverter_power_l1" in checks["last_rejected_poll"]["raw"]
+    assert checks["stats"]["anchor_failures"] == 0
+    assert diag["validation"]["stats"]["rejected_polls"] == 1
+    assert sim.serial not in json.dumps(diag)

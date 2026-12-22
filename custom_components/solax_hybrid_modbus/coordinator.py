@@ -40,7 +40,15 @@ from .const import (
 )
 from .inverter import SolaxInverter
 from .modbus import ModbusError
-from .validation import DataValidator, SensorInfo, Strictness, ValidationConfig, resolve_rated_power
+from .second_read import SecondReader
+from .validation import (
+    DataValidator,
+    SensorInfo,
+    Strictness,
+    ValidationConfig,
+    ValidationResult,
+    resolve_rated_power,
+)
 
 if TYPE_CHECKING:
     from .controls import SolaxControls
@@ -110,6 +118,10 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.last_success: datetime | None = None
         self.last_raw: dict[str, Any] | None = None
+        # The last poll the validator discarded, or whose first read a second
+        # read replaced (diagnostics; register values only, no serial number).
+        self.last_rejected_poll: dict[str, Any] | None = None
+        self.second_reader = SecondReader()
         self._rejection_times: deque[datetime] = deque()
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}"
@@ -155,7 +167,7 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(f"Error reading inverter data: {err}") from err
 
         self.last_raw = dict(raw)
-        result = self.validator.process(raw, now)
+        result = await self._async_validate(raw, now)
         self.last_success = now
         for rejection in result.rejections:
             _LOGGER.debug("Rejected %s: raw=%r kept=%r reason=%s %s", rejection.key,
@@ -167,6 +179,18 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._store.async_delay_save(self.validator.snapshot, STORE_SAVE_DELAY)
         return result.values
+
+    async def _async_validate(self, raw: dict[str, Any], now: datetime) -> ValidationResult:
+        """Validate a poll; read the inverter once more if it looks corrupted."""
+
+        async def read_again() -> tuple[dict[str, Any], datetime]:
+            return await self.inverter.read_runtime_data(), dt_util.utcnow()
+
+        outcome = await self.second_reader.validate(self.validator, raw, now, read_again)
+        self.last_raw = dict(outcome.raw)
+        if outcome.rejected is not None:
+            self.last_rejected_poll = outcome.rejected
+        return outcome.result
 
     def is_value_available(self, key: str) -> bool:
         """Return True if the validator considers the value of key current."""

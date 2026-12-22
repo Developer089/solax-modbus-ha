@@ -26,11 +26,12 @@ The guarantees for counters are:
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import re
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
@@ -122,10 +123,11 @@ COUNTER_POWER: dict[str, tuple[str, ...]] = {
     "today_s_export_energy": ("measured_power",),
     "grid_import_total": ("measured_power",),
     "today_s_import_energy": ("measured_power",),
+    "evc_energy_total": ("evc_power",),
 }
 # Allowed bands of AC voltages: off, 100-127 V grids, 220-240 V grids.
 _AC_PHASE_KEYS = re.compile(
-    r"^(inverter_voltage(_l\d)?|eps_voltage(_l\d)?|grid_voltage(_l\d)?)$"
+    r"^(inverter_voltage(_l\d)?|eps_voltage(_l\d)?|grid_voltage(_l\d)?|evc_voltage_l\d)$"
 )
 _CONSUMPTION_KEYS = re.compile(r"^(house_load|grid_import|grid_export)$")
 _AC_LINE_KEYS = re.compile(r"^line_voltage_\d$")
@@ -345,6 +347,10 @@ class ValidationResult:
     rejections: list[Rejection]
     pending: dict[str, int]
     quarantined: bool
+    # What proved a corrupted frame: a key or a cross-check name per item.
+    evidence: list[str] = field(default_factory=list)
+    # Tags of ``confirmed`` that this poll reproduced (no longer evidence).
+    reproduced: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -684,8 +690,12 @@ class _Poll:
     valid: set[str] = field(default_factory=set)
     # Keys with an out-of-range or impossible value in this poll.
     bad: set[str] = field(default_factory=set)
-    # Proof of a corrupted frame: "key: description".
+    # Proof of a corrupted frame: "key: description", and the key or check.
     evidence: list[str] = field(default_factory=list)
+    evidence_tags: list[str] = field(default_factory=list)
+    # Tags whose evidence a second read reproduced: a real state, no proof.
+    confirmed: frozenset[str] = frozenset()
+    reproduced: list[str] = field(default_factory=list)
     # Keys backed by a passed cross-check in this poll.
     covered: set[str] = field(default_factory=set)
     # Keys of a cross-check that keeps failing: held, never published.
@@ -749,6 +759,8 @@ class DataValidator:
         # Cross-checks: passed in the previous poll, recent fresh failures.
         self._check_prev_passed: set[str] = set()
         self._check_history: dict[str, deque[bool]] = {}
+        # Keys of every cross-check evaluated so far.
+        self._check_keys: dict[str, tuple[str, ...]] = {}
         self._check_consecutive: dict[str, int] = {}
         # Counter -> its power sensor; previous power samples.
         self._counter_power: dict[str, str] = {}
@@ -771,21 +783,39 @@ class DataValidator:
 
     # -- public API ---------------------------------------------------------
 
-    def process(self, raw: Mapping[str, Any] | None, now: datetime) -> ValidationResult:
-        """Validate one poll and return the values to expose."""
+    def process(
+        self,
+        raw: Mapping[str, Any] | None,
+        now: datetime,
+        confirmed: Collection[str] = (),
+    ) -> ValidationResult:
+        """Validate one poll and return the values to expose.
+
+        ``confirmed`` names the keys and cross-checks whose proof of a
+        corrupted frame an immediate second read of the inverter reproduced
+        (``ValidationResult.evidence`` of the first read). A corrupted frame
+        does not repeat itself in a new answer, so such a value is a real
+        state: it is judged on its own (held or rejected), but it no longer
+        discards the whole poll. See ``checkpoint``.
+        """
         now = _aware_utc(now)
         self._touch(now)
         after_gap = self.consecutive_failures > 0
         self.consecutive_failures = 0
         raw = raw or {}
-        poll = _Poll(now=now, local=now.astimezone(self.tz), after_gap=after_gap)
+        poll = _Poll(
+            now=now,
+            local=now.astimezone(self.tz),
+            after_gap=after_gap,
+            confirmed=frozenset(confirmed),
+        )
         tentative = {key: replace(st) for key, st in self._states.items()}
         numbers = self._plausible_numbers(raw)
         self._pair_now = self._pair_numbers(raw)
         self._power_segments(numbers, poll)
         passed_checks: set[str] = set()
         if self.config.enabled:
-            passed_checks = self._run_frame_checks(numbers, poll)
+            passed_checks = self._run_frame_checks(numbers, poll, raw)
 
         for key, spec in self.specs.items():
             st = tentative[key]
@@ -874,7 +904,42 @@ class DataValidator:
                 if st.candidate is not None
             },
             quarantined=quarantined,
+            evidence=list(dict.fromkeys(poll.evidence_tags)) if quarantined else [],
+            reproduced=list(dict.fromkeys(poll.reproduced)),
         )
+
+    def record_discarded_read(self, result: ValidationResult, note: str) -> None:
+        """Count a read that ``rollback`` undid because a second read replaced it.
+
+        The read is recorded as one discarded poll with its rejections, so the
+        statistics show it although it left no other trace.
+        """
+        if result.quarantined:
+            self.stats.rejected_polls += 1
+        for rej in result.rejections:
+            if rej.key == "*":
+                rej = replace(rej, detail=f"{rej.detail}; {note}")
+            self._record(rej)
+
+    # Attributes that never change after __init__; everything else is state.
+    _STATIC = frozenset(
+        {"config", "dependencies", "tz", "infos", "specs", "_counter_power"}
+    )
+
+    def checkpoint(self) -> dict[str, Any]:
+        """Return a copy of the whole mutable state, for ``rollback``.
+
+        The coordinator uses it to read the inverter a second time before a
+        poll is discarded: it rolls the validator back to the state before
+        the first read and processes the second read instead.
+        """
+        return copy.deepcopy(
+            {k: v for k, v in vars(self).items() if k not in self._STATIC}
+        )
+
+    def rollback(self, saved: Mapping[str, Any]) -> None:
+        """Return to the state of a ``checkpoint`` (which stays usable)."""
+        vars(self).update(copy.deepcopy(dict(saved)))
 
     def on_comm_failure(self, now: datetime) -> None:
         """Record a failed poll. Values are not changed."""
@@ -1224,7 +1289,9 @@ class DataValidator:
             reason,
         )
 
-    def _run_frame_checks(self, numbers: Mapping[str, float], poll: _Poll) -> set[str]:
+    def _run_frame_checks(
+        self, numbers: Mapping[str, float], poll: _Poll, raw: Mapping[str, Any]
+    ) -> set[str]:
         """Evaluate the cross-checks of ``consistency.py``; return the passed ones.
 
         A *fresh* failure (the relation held in the previous poll) is proof
@@ -1237,6 +1304,20 @@ class DataValidator:
             numbers, self.config.rated_power_w, self._check_enabled
         )
         self._pair_checks(numbers, poll, report)
+        self._check_keys.update(report.evaluated)
+        # A relation that held in the previous poll and cannot be evaluated
+        # now because one of its values is implausible: the corrupted register
+        # is rejected on its own, and its partners, which a corrupted frame
+        # damaged as well, are held for this poll.
+        for name in self._check_prev_passed - set(report.evaluated):
+            keys = self._check_keys.get(name, ())
+            broken = [k for k in keys if k in raw and k not in numbers]
+            if not broken or not self._check_enabled(name):
+                continue
+            detail = f"{name}: not checkable, {', '.join(broken)} implausible"
+            for key in keys:
+                if key in numbers:
+                    poll.suspect.setdefault(key, detail)
         failed = {failure.check for failure in report.failures}
         poll.covered = report.passed_keys
         for failure in report.failures:
@@ -1249,7 +1330,15 @@ class DataValidator:
                 for key in failure.keys:
                     poll.suspect.setdefault(key, detail)
                 continue
+            if failure.check in poll.confirmed:
+                # A second read shows the same contradiction: not a corrupted
+                # frame. Its keys are held like a lasting failure.
+                poll.reproduced.append(failure.check)
+                for key in failure.keys:
+                    poll.suspect.setdefault(key, detail)
+                continue
             poll.evidence.append(detail)
+            poll.evidence_tags.append(failure.check)
             poll.bad.update(failure.keys)
             first = failure.keys[0]
             self._reject(
@@ -1274,8 +1363,12 @@ class DataValidator:
         discard every poll.
         """
         poll.bad.add(key)
+        if key in poll.confirmed:
+            poll.reproduced.append(key)
+            return  # a second read shows the same value: no corrupted frame
         if key in self._valid_prev and key not in self._bad_prev:
             poll.evidence.append(f"{key}: {detail}")
+            poll.evidence_tags.append(key)
 
     def _numeric(
         self,

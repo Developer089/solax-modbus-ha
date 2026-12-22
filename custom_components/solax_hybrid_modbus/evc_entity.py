@@ -72,7 +72,9 @@ class ChargerSensor(ChargerEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        return self.key == KEY_LAST_SUCCESSFUL_POLL or super().available
+        if self.key == KEY_LAST_SUCCESSFUL_POLL:
+            return True
+        return super().available and self.coordinator.is_value_available(self.key)
 
     @property
     def native_value(self) -> Any:

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+import math
 
 # Power = voltage x current (DC strings and battery).
 VI_REL_TOL = 0.10
@@ -49,10 +50,16 @@ FREQ_SPREAD_HZ = 1.0
 PHASE_AGREE_V = 25.0
 # The meter and the inverter measure the same grid voltage.
 METER_AGREE_V = 15.0
-# A phase current needs active power: V x I <= |P| / 0.6 + 300 VA (the
-# power factor of a hybrid stays above 0.6 except near idle).
+# A phase current needs active power: V x I <= |P| / 0.6 (the power factor
+# of a hybrid stays above 0.6 except near idle), added as a vector to the
+# reactive current of the output filter, which flows even at idle. An idle
+# X3-Hybrid G4 10 kW draws 1.1-1.9 A per phase at 0-60 W (up to 460 VA); the
+# allowance is 20 % of the rated power of a phase, at least 300 VA. Being in
+# quadrature, it hardly widens the limit at higher power, where a flipped
+# bit or a foreign register would hide.
 CURRENT_P_FACTOR = 1.7
 CURRENT_ABS_TOL_VA = 300.0
+IDLE_CURRENT_RATED_SHARE = 0.20
 # The DC bus is charged while the inverter converts power.
 DC_BUS_POWER_W = 200.0
 DC_BUS_MIN_V = 50.0
@@ -147,6 +154,9 @@ def frame_checks(
         ("inverter_power_l2", "inverter_voltage_l2", "inverter_current_l2", "ac2"),
         ("inverter_power_l3", "inverter_voltage_l3", "inverter_current_l3", "ac3"),
     )
+    three_phase = have("inverter_voltage_l1")
+    phase_rated = rated_power_w / 3 if three_phase else rated_power_w
+    idle_va = max(CURRENT_ABS_TOL_VA, IDLE_CURRENT_RATED_SHARE * phase_rated)
     for p, v, i, name in ac_phases:
         if not have(p, v, i):
             continue
@@ -161,8 +171,44 @@ def frame_checks(
         run(
             f"{name}_current",
             (i, p, v),
-            apparent <= CURRENT_P_FACTOR * actual + CURRENT_ABS_TOL_VA,
+            apparent <= math.hypot(CURRENT_P_FACTOR * actual, idle_va),
             f"{v} x {i} = {_fmt(apparent)} VA with {p} {_fmt(values[p])} W",
+        )
+
+    # EV charger: |P| <= V x I per phase (the charger draws active power),
+    # the total = the sum of the phases, the phases of one grid agree.
+    evc_phases = [n for n in (1, 2, 3) if have(f"evc_power_l{n}", f"evc_voltage_l{n}",
+                                                 f"evc_current_l{n}")]
+    for n in evc_phases:
+        p, v, i = f"evc_power_l{n}", f"evc_voltage_l{n}", f"evc_current_l{n}"
+        apparent = abs(values[v] * values[i])
+        actual = abs(values[p])
+        run(
+            f"evc{n}_power",
+            (p, v, i),
+            actual <= AC_VI_FACTOR * apparent + AC_VI_ABS_TOL_W
+            and apparent <= CURRENT_P_FACTOR * actual + CURRENT_ABS_TOL_VA,
+            f"{p} {_fmt(values[p])} W, {v} {values[v]:g} V, {i} {values[i]:g} A",
+        )
+    if evc_phases and have("evc_power"):
+        keys = tuple(f"evc_power_l{n}" for n in evc_phases)
+        summed = sum(values[k] for k in keys)
+        actual = values["evc_power"]
+        tol = SUM_REL_TOL * max(abs(actual), abs(summed)) + SUM_ABS_TOL_W
+        run(
+            "evc_phase_sum",
+            ("evc_power", *keys),
+            abs(actual - summed) <= tol,
+            f"evc_power {_fmt(actual)} W != sum of phases {_fmt(summed)} W",
+        )
+    evc_volts = [values[f"evc_voltage_l{n}"] for n in (1, 2, 3) if f"evc_voltage_l{n}" in values]
+    if len(evc_volts) == 3:
+        live = [v for v in evc_volts if v >= GRID_PRESENT_V]
+        run(
+            "evc_phase_voltages",
+            tuple(f"evc_voltage_l{n}" for n in (1, 2, 3)),
+            not live or max(live) - min(live) <= PHASE_AGREE_V,
+            "charger phase voltages " + ", ".join(f"{v:g}" for v in evc_volts) + " V",
         )
 
     # Totals = sum of the phases.

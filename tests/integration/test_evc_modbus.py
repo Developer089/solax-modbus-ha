@@ -92,6 +92,9 @@ async def test_charger_modbus_flow_and_commands(hass, sim, serial, step):
         await hass.async_block_till_done()
         entry = result["result"]
         assert isinstance(entry.runtime_data.client.client, FakeSerialClient) == (step == "ev_usb")
+        # The lifetime counter is published once a second sample confirms it.
+        assert entry.runtime_data.data["evc_energy_total"] is None
+        await entry.runtime_data.async_refresh()
         readings = entry.runtime_data.data
         assert readings["evc_energy_total"] == 6555.7
         assert readings["evc_energy_session"] == 4.5

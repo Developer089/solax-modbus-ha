@@ -155,6 +155,12 @@ async def controls(hass, entry, enabled):
     await hass.async_block_till_done()
 
 
+async def refresh(hass, runtime):
+    runtime._next_poll = 0  # no 10 s pacing of the dongle in tests
+    await runtime.async_refresh()
+    await hass.async_block_till_done()
+
+
 def entity(hass, entry, domain, key):
     return er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{entry.unique_id}-{key}")
 
@@ -166,6 +172,10 @@ async def test_idle_sample_read_only_and_redaction(hass, dongle, caplog):
     runtime = entry.runtime_data
     assert runtime.update_interval.total_seconds() == 10
     assert dongle.calls == ["ReadRealTimeData"]
+    # A lifetime counter without a stored baseline is published once a second
+    # sample confirms it (validation.py, initial confirmation).
+    assert hass.states.get(entity(hass, entry, "sensor", "evc_energy_total")).state == "unavailable"
+    await refresh(hass, runtime)
     for key, value in {
         "evc_status": "available",
         MODE: "stop",
@@ -298,6 +308,7 @@ async def test_hac_offsets_and_settings(hass, dongle):
     entry = (await submit(hass, dongle))["result"]
     await controls(hass, entry, True)
     runtime = entry.runtime_data
+    await refresh(hass, runtime)
     assert runtime.data["evc_status"] == "faulted"
     assert runtime.data["evc_fault_code"] == 8
     assert runtime.data["evc_energy_total"] == 6554.1
@@ -318,6 +329,7 @@ async def test_x1_validation_heartbeat_and_device_identity(hass, dongle):
     assert not entity(hass, entry, "sensor", "evc_current_l2")
     await controls(hass, entry, True)
     runtime = entry.runtime_data
+    await refresh(hass, runtime)
     assert runtime.data["evc_status"] == "suspended_ev"
     last = runtime.last_success
     for index, value in [(14, 0), (14, 40000), (2, 65535), (5, -1), (11, 99999), (1, 12)]:
@@ -326,6 +338,11 @@ async def test_x1_validation_heartbeat_and_device_identity(hass, dongle):
         await runtime.async_refresh()
         assert not runtime.last_update_success and runtime.last_success == last
         dongle.data[index] = previous
+        # A clean sample in between: a register that stays broken over two
+        # polls is held, but is no proof of a corrupted sample any more.
+        await runtime.async_refresh()
+        assert runtime.last_update_success and runtime.data["evc_energy_total"] == 2054.1
+        last = runtime.last_success
     dongle.info[2] = "C1071OTHER"
     with pytest.raises(HomeAssistantError):
         await runtime.write(MODE, 2)

@@ -6,9 +6,13 @@ imports no Home Assistant code, so the simulator tests drive it directly.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 import logging
 from typing import Any
 
+from .anchors import BlockGuard, exception_bytes, find_shift
 from .models import (
     GEN4,
     GEN5,
@@ -22,7 +26,7 @@ from .models import (
     model_for_generation,
     plausible_serial,
 )
-from .modbus import ModbusClient, ModbusExceptionResponse
+from .modbus import ModbusClient, ModbusExceptionResponse, ModbusFrameError
 from .registers import (
     FIRMWARE_ADDRESS,
     FIRMWARE_WORDS,
@@ -48,6 +52,46 @@ _LOGGER = logging.getLogger(__name__)
 FIELD_FAILURE_LIMIT = 3
 
 
+class CorruptBlockError(ModbusFrameError):
+    """Two reads of a block failed its anchors differently: corrupted data."""
+
+
+class SerialMismatchError(ModbusFrameError):
+    """After a reconnect another serial number answers."""
+
+
+@dataclass(slots=True)
+class FrameStats:
+    """Counters of the data checks of whole blocks (diagnostics)."""
+
+    anchor_failures: int = 0  # first reads that failed an anchor
+    recovered: int = 0  # ... and whose second read was clean (first discarded)
+    persisting: int = 0  # ... and whose second read failed the same way (used)
+    discarded_polls: int = 0  # ... and whose second read failed otherwise
+    serial_checks: int = 0
+    serial_mismatches: int = 0
+
+
+def _frame_record(
+    block: Any, regs: Sequence[int], failures: list[Any], unit: int, shift: int | None
+) -> dict[str, Any]:
+    """Describe a rejected block for diagnostics (registers, no serial number)."""
+    record: dict[str, Any] = {
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "table": block.table,
+        "address": hex(block.address),
+        "count": block.count,
+        "registers": " ".join(f"{r & 0xFFFF:04x}" for r in regs),
+        "anchors": {f.key: f.detail for f in failures},
+    }
+    if shift is not None:
+        record["shift_bytes"] = shift
+    offset = exception_bytes(regs, unit)
+    if offset is not None:
+        record["exception_bytes_at"] = offset
+    return record
+
+
 class SolaxInverter:
     """One SolaX inverter behind a Modbus connection."""
 
@@ -65,6 +109,11 @@ class SolaxInverter:
         self.scales: dict[str, float] = {}
         self.unreadable: set[str] = set()
         self._field_failures: dict[str, int] = {}
+        self.guard = BlockGuard()
+        self.frame_stats = FrameStats()
+        self.last_rejected_frame: dict[str, Any] | None = None
+        # Reconnect count at the last serial number check.
+        self._serial_checked_at: int | None = None
 
     @property
     def model_name(self) -> str:
@@ -92,6 +141,7 @@ class SolaxInverter:
         self.fields = fields_for(self.model)
         self.blocks = plan_blocks(self.fields)
         await self._calibrate()
+        self._serial_checked_at = self.client.stats.reconnects
 
     async def _read_metadata(self, model: InverterModel) -> None:
         self.model = model
@@ -156,7 +206,38 @@ class SolaxInverter:
             if len(fields) != len(block.fields):
                 block = _shrink(block, fields)
             values.update(await self._read_block(block))
+        await self._check_serial()
         return derive(values, self.model)
+
+    async def _check_serial(self) -> None:
+        """After a reconnect, check that the same inverter answers.
+
+        A gateway with several inverters, a changed unit id or a dongle that
+        was replaced would otherwise deliver another device's registers under
+        this device's history. The serial number itself is never logged.
+        """
+        reconnects = self.client.stats.reconnects
+        if not self.serial or self._serial_checked_at in (None, reconnects):
+            return
+        try:
+            regs = await self.client.read_holding(SERIAL_ADDRESS, SERIAL_WORDS)
+        except ModbusExceptionResponse:
+            return
+        self.frame_stats.serial_checks += 1
+        if decode_ascii(regs) != self.serial:
+            self.frame_stats.serial_mismatches += 1
+            raise SerialMismatchError(
+                "another serial number answers after a reconnect; poll discarded"
+            )
+        self._serial_checked_at = reconnects
+
+    def frame_diagnostics(self) -> dict[str, Any]:
+        """Block check counters and the last rejected block (no serial number)."""
+        return {
+            "stats": asdict(self.frame_stats),
+            "disabled_anchors": sorted(self.guard.disabled),
+            "last_rejected_frame": self.last_rejected_frame,
+        }
 
     async def _read_block(self, block: Block) -> dict[str, Any]:
         read = self.client.read_input if block.table == INPUT else self.client.read_holding
@@ -176,7 +257,56 @@ class SolaxInverter:
             for fld in block.fields:
                 out.update(await self._read_block(Block(block.table, fld.address, fld.width, (fld,))))
             return out
+        regs = await self._guarded(block, regs, read)
         return decode_block(block, regs, self.scales)
+
+    async def _guarded(
+        self,
+        block: Block,
+        regs: list[int],
+        read: Callable[[int, int], Awaitable[list[int]]],
+    ) -> list[int]:
+        """Check the anchors of a block; read it again once if one fails.
+
+        A clean second read replaces the first. A second read that fails the
+        same anchors is a real state of the device (a status code this map
+        does not know, a counter reset) and goes on to the validator. A
+        second read that fails otherwise proves corrupted answers: the poll
+        is discarded (``CorruptBlockError``).
+        """
+        guard = self.guard
+        failures = guard.failures(block, regs)
+        if not failures:
+            guard.passed(block)
+            guard.accept(block, regs)
+            return regs
+        stats = self.frame_stats
+        stats.anchor_failures += 1
+        self.last_rejected_frame = _frame_record(
+            block, regs, failures, self.client.unit, find_shift(guard, block, regs)
+        )
+        _LOGGER.debug("Block %s@%#x fails anchors %s; reading it again",
+                      block.table, block.address, [f.key for f in failures])
+        second = await read(block.address, block.count)
+        failures2 = guard.failures(block, second)
+        if not failures2:
+            stats.recovered += 1
+            guard.passed(block)
+            guard.accept(block, second)
+            return second
+        keys = {f.key for f in failures}
+        keys2 = {f.key for f in failures2}
+        if keys2 <= keys:
+            stats.persisting += 1
+            for key in guard.persisted(keys2):
+                _LOGGER.info("Anchor %s fails in every read; no longer checked", key)
+            guard.accept(block, second)
+            return second
+        stats.discarded_polls += 1
+        raise CorruptBlockError(
+            f"block {block.table}@{block.address:#x} corrupted in two reads "
+            f"({', '.join(sorted(keys | keys2))})"
+        )
 
     def _field_failed(self, fld: Field) -> None:
         count = self._field_failures.get(fld.key, 0) + 1

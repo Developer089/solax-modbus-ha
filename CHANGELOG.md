@@ -6,6 +6,18 @@
 - Add charging, phase, energy, temperature, fault and heartbeat sensors, English and Czech setup, redacted diagnostics and an example SolarML measurement profile.
 - Optional start/stop, mode and Fast current limit controls default to off. Writes require readback. Only idle HTTP telemetry has been checked against a real X3-EVC G1. Other maps and all commands require hardware confirmation.
 
+Data safeguards (the level of GoodWe Modbus 0.2.x, for the SolaX protocol):
+
+- **Fix: no false rejections of an idle X3-Hybrid G4.** The check "a phase current needs active power" now allows the reactive current of the idle output filter (20 % of the rated power of a phase, at least 300 VA, added as a vector). On a real X3-Hybrid G4 10 kW the idle inverter draws 1.1-1.9 A per phase at 0-100 W; 0.1.2 held 841 such values and discarded 4 whole polls in two hours before the checks switched themselves off.
+- **Anchors of every block.** Frequencies (0 or 45-65 Hz), AC voltages, status codes, the inverter clock and the high words of lifetime counters are checked before a block is decoded, so data shifted by a few bytes or holding the bytes of a Modbus exception or another answer inside a valid frame is caught. A failed block is read again at once: a clean answer replaces it, the same failure in both reads goes on to the validator (an anchor failing like that for three polls is no longer checked), different failures discard the poll.
+- **Second read of a suspicious poll.** A poll the validator would discard, or one that rejects a value that was fine before, is read again before anything is published. A clean second read is used (no delay, nothing lost); a contradiction that repeats is a real state and is judged value by value instead of discarding the poll; an identical second answer proves nothing.
+- **The serial number is checked after every reconnect;** another device discards the poll.
+- Values that cannot be cross-checked in a poll because a partner value is implausible are held for that poll.
+- **The EV charger uses the same validation layer:** ranges from its rated power, cross-checks (power = voltage x current per phase, phase sum, phase voltages), lifetime energy never falling nor outrunning the measured power, quarantine of a corrupted sample, stored baselines (the earlier stored lifetime energy is taken over). The lifetime energy of a new charger is published once a second sample confirms it.
+- Diagnostics: `frame_checks` (anchor and second-read counters, disabled anchors, the last rejected block with its registers, failed anchors, byte shift and exception bytes, the last rejected poll); charger diagnostics show `validation`. No serial number in any of them.
+- Tests: a realistic simulated day now includes the idle reactive current; regression tests with readings of a real X3-Hybrid G4; anchors and second reads over real sockets with byte shifts by 1-5 bytes, exception bytes, foreign and byte-swapped data; a fuzzed day with second reads that publishes nothing wrong and discards no poll; charger validation.
+- Documentation: data validation (English and Czech) describes the anchors, the second read, the serial check, the charger and the real readings.
+
 ## 0.1.2 — 2026-12-22
 
 - New connection: **USB RS485 adapter** on the Home Assistant host (Modbus RTU on a serial port). The setup first asks for the connection type (network or USB); the USB form lists the serial ports from the Home Assistant USB helper with `/dev/serial/by-id/` paths first, and a path can be typed. Settings: port, baud rate (9600 / 19200 / 115200, default 19200 for Gen4+), parity, stop bits, unit ID. The connection test reads the serial number as for the network.

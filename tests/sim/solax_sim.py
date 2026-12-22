@@ -213,7 +213,7 @@ class Installation:
             v[f"pv_power_{n}"] = p
         if model.phases == X1:
             v["inverter_voltage"] = self.voltage
-            v["inverter_current"] = self.inverter / self.voltage if self.voltage else 0.0
+            v["inverter_current"] = _phase_current(self.inverter, self.voltage)
             v["inverter_power"] = self.inverter
             v["inverter_frequency"] = self.frequency
         else:
@@ -222,7 +222,7 @@ class Installation:
                 volt = self.voltage + (n - 2) * 0.5 if self.grid_up else 0.0
                 p = self.inverter / 3
                 v[f"inverter_voltage_l{n}"] = volt
-                v[f"inverter_current_l{n}"] = p / volt if volt else 0.0
+                v[f"inverter_current_l{n}"] = _phase_current(p, volt)
                 v[f"inverter_power_l{n}"] = p
                 v[f"inverter_frequency_l{n}"] = self.frequency
                 v[f"measured_power_l{n}"] = self.grid / 3
@@ -232,6 +232,17 @@ class Installation:
                 v[f"eps_power_active_l{n}"] = 0
                 v[f"eps_power_l{n}"] = 0
         return v
+
+
+# Reactive current of the output filter, flowing even at idle (a real
+# X3-Hybrid G4 10 kW: 1.1-1.9 A per phase at 0-60 W).
+IDLE_CURRENT_A = 1.5
+
+
+def _phase_current(power: float, volt: float) -> float:
+    if not volt:
+        return 0.0
+    return math.copysign(math.hypot(power / volt, IDLE_CURRENT_A), power or 1.0)
 
 
 def _raw_of(fld: Field, value: Any) -> int:
@@ -452,6 +463,41 @@ def _byte_swap(regs: list[int], rng: random.Random) -> list[int]:
     return [((r & 0xFF) << 8) | (r >> 8) for r in regs]
 
 
+def _as_bytes(regs: list[int]) -> bytes:
+    return b"".join((r & 0xFFFF).to_bytes(2, "big") for r in regs)
+
+
+def _as_regs(data: bytes, count: int) -> list[int]:
+    data = (data + bytes(2 * count))[: 2 * count]
+    return [int.from_bytes(data[i : i + 2], "big") for i in range(0, 2 * count, 2)]
+
+
+def byte_shift(regs: list[int], shift: int) -> list[int]:
+    """Data that arrives ``shift`` bytes late (> 0) or early (< 0)."""
+    data = _as_bytes(regs)
+    if shift > 0:
+        data = bytes([0x5A] * shift) + data
+    else:
+        data = data[-shift:]
+    return _as_regs(data, len(regs))
+
+
+def _odd_byte_shift(regs: list[int], rng: random.Random) -> list[int]:
+    # A real GW10K-ET answer arrived five bytes late.
+    return byte_shift(regs, rng.choice((-5, -3, -1, 1, 3, 5)))
+
+
+def exception_inside(regs: list[int], offset: int, unit: int = 1) -> list[int]:
+    """The bytes of a Modbus exception answer inside the register data."""
+    data = _as_bytes(regs)
+    data = data[:offset] + bytes([0x00, unit, 0x84, 0x02]) + data[offset:]
+    return _as_regs(data, len(regs))
+
+
+def _exception_inside(regs: list[int], rng: random.Random) -> list[int]:
+    return exception_inside(regs, rng.randrange(2 * len(regs)))
+
+
 CORRUPTIONS: dict[str, Callable[[list[int], random.Random], list[int]]] = {
     "shift": _shift,
     "zeros": _zeros,
@@ -460,6 +506,8 @@ CORRUPTIONS: dict[str, Callable[[list[int], random.Random], list[int]]] = {
     "bit_flip": _bit_flip,
     "partial_zero": _partial_zero,
     "byte_swap": _byte_swap,
+    "odd_byte_shift": _odd_byte_shift,
+    "exception_inside": _exception_inside,
 }
 
 
@@ -486,6 +534,9 @@ class Faults:
     silent_next: int = 0  # do not answer (timeout)
     wrong_tid_next: int = 0  # answer with another transaction id first
     garbage_next: int = 0  # answer with a valid header and random payload
+    # Register data of the next read answers is replaced by these functions
+    # (a dongle that corrupts the data inside a valid frame).
+    corrupt_data: list[Callable[[list[int]], list[int]]] = field(default_factory=list)
     delay_s: float = 0.0
 
 
@@ -523,6 +574,8 @@ class ModbusServer:
             result = self.sim.read(function, address, count)
             if isinstance(result, int):
                 return bytes([function | 0x80, result])
+            if self.faults.corrupt_data:
+                result = self.faults.corrupt_data.pop(0)(list(result))
             return bytes([function, 2 * count]) + struct.pack(f">{count}H", *result)
         if function == 6:
             address, value = struct.unpack(">HH", pdu[1:5])

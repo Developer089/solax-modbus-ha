@@ -78,6 +78,21 @@ def _jsonable(value: Any) -> Any:
     return str(value)
 
 
+def _validation_stats(validator: Any) -> dict[str, Any] | None:
+    if validator is None:
+        return None
+    stats = validator.stats
+    return {
+        "total_rejected": stats.total_rejected,
+        "rejected_polls": stats.rejected_polls,
+        "by_reason": dict(stats.by_reason),
+        "by_key": dict(stats.by_key),
+        "last_rejection_at": stats.last_rejection_at,
+        "disabled_checks": dict(stats.disabled_checks),
+        "recent": [rejection_as_dict(r) for r in reversed(stats.recent)],
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: SolaxConfigEntry
 ) -> dict[str, Any]:
@@ -90,6 +105,7 @@ async def async_get_config_entry_diagnostics(
             "last_successful_poll": runtime.last_success,
             "data": runtime.data,
             "supported_settings": sorted(runtime.settings),
+            "validation": _validation_stats(runtime.validator),
         })
     coordinator = runtime.coordinator
     inverter = runtime.inverter
@@ -160,6 +176,10 @@ async def async_get_config_entry_diagnostics(
                     "recent": [rejection_as_dict(r) for r in reversed(stats.recent)],
                 },
                 "specs": specs,
+            },
+            "frame_checks": inverter.frame_diagnostics() | {
+                "second_reads": asdict(coordinator.second_reader.stats),
+                "last_rejected_poll": coordinator.last_rejected_poll,
             },
             "last_successful_poll": coordinator.last_success,
             "data": dict(coordinator.data or {}),

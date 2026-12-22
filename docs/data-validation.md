@@ -4,7 +4,7 @@
 
 SolaX Hybrid Modbus checks each reading before updating Home Assistant entities. A rejected reading is replaced by the last accepted value, or remains unknown if no valid value exists. The original reading is retained in diagnostics, not exposed as the measurement state.
 
-**This is an early implementation without real-hardware verification.** Filtering targets known glitches; it cannot detect every wrong reading or repair statistics recorded previously. The implementation contract is in [architecture.md](architecture.md), with source reports in [research.md](research.md).
+**This is an early implementation, checked so far on one X3-Hybrid G4 (Modbus TCP dongle).** Filtering targets known glitches; it cannot detect every wrong reading or repair statistics recorded previously. The implementation contract is in [architecture.md](architecture.md), with source reports in [research.md](research.md).
 
 ## What is checked
 
@@ -53,7 +53,31 @@ Patterns from user reports of the community SolaX integration that these rules c
 
 In every case the next correct poll is accepted without any further rejection, and the exposed lifetime counters never decrease, so Home Assistant statistics see neither a false reset nor a huge increase.
 
+Genuine readings of a real X3-Hybrid G4 10 kW (Modbus TCP dongle, 5-second polling) that 0.1.2 rejected, now regression tests in `tests/validation/test_real_x3_g4.py`:
+
+| Captured reading | What 0.1.2 did | Now |
+|---|---|---|
+| Idle inverter: 241–243 V, 1.1–1.9 A and −2 to 98 W per phase (the reactive current of the output filter, up to 460 VA) | "a current needs active power" failed; 841 values held and 4 whole polls discarded in two hours as the check flipped between pass and fail; the AC current checks then switched themselves off | Accepted: the idle allowance is added as a vector |
+| DC bus voltage below 50 V while 100–250 W flow and the PV string has 160–250 V | DC bus checks failed in every poll and switched themselves off after 40 polls | Unchanged: the checks switch themselves off and hold only this value meanwhile (the register's meaning on this model is not confirmed yet; the entity is disabled by default) |
+| Inverter phase frequencies 49.77–50.25 Hz within one poll | accepted | accepted (within 1 Hz) |
+
 **Modbus frame checks.** The integration has its own Modbus client. Every Modbus TCP answer must carry the transaction ID, protocol ID, unit ID and function code of the request, and its byte count must match the number of registers asked for; an answer with an older transaction ID (a late answer to a request that already timed out) is skipped. RTU-over-TCP answers must pass the CRC. Anything else closes the connection and the request is repeated once. An exception answer of the inverter is not repeated: a register the firmware does not implement is read alone and dropped after three refusals, so one missing register does not cost the whole block.
+
+**Anchors of a block.** A dongle can also deliver an answer whose frame is right and whose data is not: shifted by a few bytes, with the bytes of a Modbus exception or of another answer inside. A few registers of almost every block can hold only a narrow set of values, and they are checked before the block is decoded (`anchors.py`):
+
+| Anchor | Allowed |
+|---|---|
+| Frequency (inverter phases, meter, backup) | 0 Hz or 45–65 Hz |
+| AC voltage (inverter phases, meter, backup; not the DC bus) | 0–15, 85–145 or 175–300 V |
+| Status register (run mode, battery converter, grid, lock, BMS, remote control) | a documented code |
+| Inverter clock | a valid date and time (all 0 or all `0xFFFF` = not set) |
+| High word of a lifetime energy counter | the same as in the last used read, or one more (6553.6 kWh per step) |
+
+`0xFFFF`, `0x7FFF` and `0x8000` (no data) pass every anchor; the validator judges them. When an anchor fails, the **block is read again at once**. A clean second answer replaces the first. A second answer that fails the same anchors is a real state of the device (a status code of a newer firmware, a counter reset) and goes on to the validator; an anchor that fails in both reads of three polls in a row is no longer checked. A second answer that fails other anchors proves corrupted answers: the **whole poll is discarded** as a failed read, so nothing of it is published. Every rejected block is kept for diagnostics with its registers, the failed anchors, the byte shift that would make every anchor hold (if one does) and the position of exception bytes inside the data (if any).
+
+**Second read of a suspicious poll.** A poll that the validator would discard, or in which a value that was fine in the previous poll is rejected, is read again at once, before anything is published (`second_read.py`). A corrupted answer does not repeat itself: a clean second read is used instead of the first, so no value is delayed and nothing is lost. A second read that shows the same contradiction (a relation near its limit on this installation, a register that keeps reporting nonsense) is a real state: its values are judged one by one, the contradicted ones are held, and the poll is not discarded. A second answer identical to the first proves nothing (it may be the same stale answer) and the poll is discarded. A replaced first read is counted as one rejected poll. Values in a single poll that cannot be checked because a partner value is implausible (for example one phase of the meter out of range, so the phase sum cannot be evaluated) are held for that poll.
+
+**Serial number after a reconnect.** After every reconnect the serial number is read once more. Another serial number (another inverter behind a gateway, a changed unit ID, a replaced dongle) discards the poll until the right inverter answers, so another device never continues this device's history. The serial number itself is never logged nor stored in the diagnostics.
 
 **Computed values.** PV power (sum of the strings), house load (inverter power − grid power), grid import/export and, on G5/G6 three-phase models, inverter power (sum of the phases) are computed from read values. A computed value is accepted only in a poll in which all of its inputs were accepted, so a rejected input never reaches the output through it.
 
@@ -64,7 +88,8 @@ A corrupted frame often keeps every single value within its range: a register sw
 | Check | Relation | Tolerance |
 |---|---|---|
 | PV string, battery | power = voltage × current; no current without voltage (< 20 V) | 10 % + 80 W |
-| AC phase | \|power\| ≤ 1.1 × V × I + 100 W; V × I ≤ 1.7 × \|P\| + 300 VA (power factor above 0.6) | — |
+| AC phase | \|power\| ≤ 1.1 × V × I + 100 W; V × I ≤ √((1.7 × \|P\|)² + S₀²) (power factor above 0.6, plus the reactive current of the idle output filter S₀ = 20 % of the rated power of a phase, at least 300 VA) | — |
+| EV charger | per phase \|P\| ≤ 1.1 × V × I + 100 W and V × I ≤ 1.7 × \|P\| + 300 VA; total = sum of phases; live phases within 25 V | 5 % + 100 W |
 | Phase sums | inverter power and grid power: total = sum of phases (three-phase) | 5 % + 100 W |
 | DC/AC balance | PV − battery charge between inverter output and inverter output + backup output | 25 % + 5 % of P + 150 W |
 | Frequency | 0 Hz only without voltage (< 180 V); a frequency needs a voltage; every inverter frequency within 0.5 Hz of the meter frequency (without a meter: all within 1 Hz) | — |
@@ -143,6 +168,10 @@ In **Developer tools → States**, find the integration's **Rejected readings** 
 
 Reasons include `not_numeric`, `sentinel`, `out_of_range`, `spike`, `decrease`, `unexpected_reset`, `stale_daily`, `inconsistent` (a cross-check or the inverter clock) and `poll_quarantine`. The detail of a `poll_quarantine` caused by one impossible value starts with `corrupted frame` and names the sensor. `spike` also describes a value waiting for confirmation. A growing count does not automatically mean a faulty filter: it can mean the filter is catching faulty data.
 
+The downloadable diagnostics also contain `frame_checks`: `stats` (first reads that failed an anchor, of them `recovered` by a clean second read, `persisting` in both reads and `discarded_polls`; serial number checks and mismatches), `disabled_anchors`, `last_rejected_frame` (time, block address, registers in hex, failed anchors, `shift_bytes`, `exception_bytes_at`), `second_reads` (`rereads`, `first_read_discarded`, `confirmed`, `discarded`, `second_read_failed`) and `last_rejected_poll` (outcome, detail, evidence and the raw values of the rejected read). None of them contains the serial number.
+
+**EV charger.** The readings of a SolaX EV charger (power, phase voltage, current and power, temperature, lifetime energy) pass the same validator: ranges from its rated power, the charger cross-checks above, lifetime energy never falling and rising at most as fast as the measured power allows, quarantine of a corrupted sample, stored baselines. A corrupted sample is not published and does not advance the last-successful-poll time. The lifetime energy of a new charger is published once a second sample confirms it. Charger diagnostics contain `validation` with the rejection statistics.
+
 **Last successful poll** distinguishes a successful network read from an outage; the read can still contain rejected values. Download diagnostics from the integration entry's three-dot menu. They include connection configuration, model/firmware, resolved rated power and its source, limits, rejection statistics, validated values and the last raw poll. Host and serial are redacted; review attachments and debug logs before sharing.
 
 ## Tuning
@@ -162,7 +191,7 @@ Wrong registers, plausible persistent corruption and known register overflow rem
 
 ## Česky
 
-Filtr kontroluje data ještě před předáním entitám. Odmítnutou hodnotu nahradí posledním přijatým údajem; pokud žádný nemá, zůstane stav neznámý. Původní údaj je k dispozici v diagnostice. Projekt zatím nebyl ověřen na skutečném střídači a filtr nezaručuje bezchybné statistiky.
+Filtr kontroluje data ještě před předáním entitám. Odmítnutou hodnotu nahradí posledním přijatým údajem; pokud žádný nemá, zůstane stav neznámý. Původní údaj je k dispozici v diagnostice. Projekt je zatím ověřený na jednom X3-Hybrid G4 (Modbus TCP dongle) a filtr nezaručuje bezchybné statistiky.
 
 ### Co filtr odmítá
 
@@ -198,7 +227,21 @@ Vzorce z hlášení uživatelů komunitní integrace SolaX, které tato pravidla
 
 Ve všech případech se následující správné čtení přijme bez dalšího odmítnutí a zobrazené celoživotní čítače nikdy neklesnou, takže statistiky Home Assistantu nevidí falešný reset ani obří přírůstek.
 
+Skutečné hodnoty z reálného X3-Hybrid G4 10 kW (Modbus TCP dongle, čtení po 5 s), které verze 0.1.2 odmítala; teď jsou regresními testy v `tests/validation/test_real_x3_g4.py`:
+
+| Zachycený údaj | Co dělala 0.1.2 | Nyní |
+|---|---|---|
+| Nečinný střídač: 241–243 V, 1,1–1,9 A a −2 až 98 W na fázi (jalový proud výstupního filtru, až 460 VA) | kontrola „proud potřebuje činný výkon“ selhávala; za dvě hodiny podržela 841 hodnot a zahodila 4 celé polly, protože přeskakovala mezi platí/neplatí; kontroly AC proudu se pak samy vypnuly | Přijato: rezerva pro nečinnost se přičítá vektorově |
+| Napětí DC sběrnice pod 50 V při toku 100–250 W a stringu 160–250 V | kontroly DC sběrnice selhaly v každém pollu a po 40 pollech se samy vypnuly | Beze změny: kontroly se samy vypnou a do té doby drží jen tuto hodnotu (význam registru na tomto modelu zatím není potvrzený; entita je ve výchozím stavu vypnutá) |
+| Frekvence fází střídače 49,77–50,25 Hz v jednom pollu | přijato | přijato (do 1 Hz) |
+
 **Kontrola rámců Modbus.** Integrace má vlastního Modbus klienta. Každá odpověď Modbus TCP musí nést transaction ID, protocol ID, unit ID a kód funkce dotazu a počet bajtů musí odpovídat počtu registrů; odpověď se starším transaction ID (opožděná odpověď na dotaz, který už vypršel) se přeskočí. Odpovědi RTU přes TCP musí projít CRC. Cokoli jiného uzavře spojení a dotaz se jednou zopakuje. Výjimka hlášená střídačem se neopakuje: registr, který firmware nezná, se přečte samostatně a po třech odmítnutích se přestane číst, takže jeden chybějící registr nestojí celý blok.
+
+**Kotvy bloku.** Dongle může poslat i odpověď se správným rámcem a chybnými daty: posunutými o pár bajtů, s bajty výjimky Modbus nebo cizí odpovědi uvnitř. Několik registrů téměř každého bloku smí mít jen úzkou množinu hodnot a kontrolují se ještě před dekódováním bloku (`anchors.py`): frekvence 0 nebo 45–65 Hz; AC napětí (fáze střídače, elektroměr, záloha, ne DC sběrnice) 0–15, 85–145 nebo 175–300 V; stavový registr jen zdokumentovaný kód; hodiny střídače platné datum a čas; horní slovo celoživotního čítače stejné jako v posledním použitém čtení nebo o jedna vyšší. Hodnoty „bez dat“ (`0xFFFF`, `0x7FFF`, `0x8000`) kotvami projdou a posoudí je filtr. Když kotva selže, **blok se hned přečte znovu**. Čistá druhá odpověď nahradí první. Druhá odpověď se stejnými selhanými kotvami je skutečný stav zařízení (kód novějšího firmwaru, reset čítače) a pokračuje do filtru; kotva, která selže v obou čteních tří pollů za sebou, se přestane kontrolovat. Druhá odpověď s jinými selhanými kotvami dokazuje poškozené odpovědi: **celé čtení se zahodí** jako neúspěšné a nic z něj se nezveřejní. Každý odmítnutý blok se uchová v diagnostice s registry, selhanými kotvami, posunem v bajtech, se kterým by všechny kotvy platily (pokud takový je), a pozicí bajtů výjimky uvnitř dat.
+
+**Druhé čtení podezřelého pollu.** Poll, který by filtr zahodil, nebo ve kterém se odmítne hodnota, jež byla v předchozím pollu v pořádku, se hned přečte znovu, ještě než se cokoli zveřejní (`second_read.py`). Poškozená odpověď se neopakuje: čisté druhé čtení se použije místo prvního, žádná hodnota se tedy nezpozdí ani neztratí. Druhé čtení se stejným rozporem (vztah na hraně tolerance na dané instalaci, registr, který trvale hlásí nesmysl) je skutečný stav: hodnoty se posoudí jednotlivě, rozporné se podrží a poll se nezahodí. Druhá odpověď shodná s první nic nedokazuje (může jít o tutéž zastaralou odpověď) a poll se zahodí. Nahrazené první čtení se započítá jako jeden odmítnutý poll. Hodnoty, které v jednom pollu nejde zkontrolovat, protože partnerská hodnota je nevěrohodná (například jedna fáze elektroměru mimo rozsah, takže nejde ověřit součet fází), se v tom pollu podrží.
+
+**Sériové číslo po obnovení spojení.** Po každém novém spojení se sériové číslo přečte znovu. Jiné sériové číslo (jiný střídač za bránou, změněné unit ID, vyměněný dongle) zahazuje polly, dokud neodpoví správný střídač, takže historii tohoto zařízení nikdy nepřevezme jiné. Sériové číslo se nikdy nezapisuje do logu ani do diagnostiky.
 
 **Odvozené hodnoty.** Výkon FV (součet stringů), spotřeba domu (výkon střídače − výkon sítě), odběr a dodávka a u třífázových G5/G6 i výkon střídače (součet fází) se počítají z přečtených hodnot. Odvozená hodnota se přijme jen ve čtení, ve kterém byly přijaty všechny její vstupy, takže odmítnutý vstup se přes ni na výstup nedostane.
 
@@ -209,7 +252,8 @@ Poškozený rámec často nechá každou hodnotu v jejím rozsahu: registr proho
 | Kontrola | Vztah | Tolerance |
 |---|---|---|
 | FV string, baterie | výkon = napětí × proud; bez napětí (< 20 V) neteče proud | 10 % + 80 W |
-| AC fáze | \|výkon\| ≤ 1,1 × U × I + 100 W; U × I ≤ 1,7 × \|P\| + 300 VA (účiník nad 0,6) | — |
+| AC fáze | \|výkon\| ≤ 1,1 × U × I + 100 W; U × I ≤ √((1,7 × \|P\|)² + S₀²) (účiník nad 0,6 a k tomu jalový proud výstupního filtru v nečinnosti S₀ = 20 % jmenovitého výkonu fáze, nejméně 300 VA) | — |
+| Wallbox | na fázi \|P\| ≤ 1,1 × U × I + 100 W a U × I ≤ 1,7 × \|P\| + 300 VA; celkem = součet fází; živé fáze do 25 V od sebe | 5 % + 100 W |
 | Součty fází | výkon střídače a výkon sítě: celkem = součet fází (třífázové) | 5 % + 100 W |
 | Bilance DC/AC | FV − nabíjení baterie mezi výstupem střídače a výstupem + zálohou | 25 % + 5 % P + 150 W |
 | Frekvence | 0 Hz jen bez napětí (< 180 V); frekvence potřebuje napětí; každá frekvence střídače do 0,5 Hz od frekvence elektroměru (bez elektroměru všechny do 1 Hz) | — |
@@ -265,6 +309,10 @@ Ve **Vývojářské nástroje → Stavy** najděte senzor **Odmítnuté hodnoty 
 | `stale_daily` | Opakování včerejší denní hodnoty |
 | `inconsistent` | Porušená křížová kontrola nebo skok hodin střídače |
 | `poll_quarantine` | Odmítnutí celého čtení; při jediné nemožné hodnotě začíná popis textem `corrupted frame` a jménem senzoru |
+
+Stažená diagnostika obsahuje také `frame_checks`: `stats` (první čtení se selhanou kotvou, z toho `recovered` – opravená čistým druhým čtením, `persisting` – stejná v obou čteních, `discarded_polls`; kontroly a neshody sériového čísla), `disabled_anchors`, `last_rejected_frame` (čas, adresa bloku, registry hexadecimálně, selhané kotvy, `shift_bytes`, `exception_bytes_at`), `second_reads` (`rereads`, `first_read_discarded`, `confirmed`, `discarded`, `second_read_failed`) a `last_rejected_poll` (výsledek, popis, důkaz a surové hodnoty odmítnutého čtení). Nic z toho neobsahuje sériové číslo.
+
+**Wallbox.** Hodnoty wallboxu SolaX (výkon, napětí, proud a výkon fází, teplota, celková energie) procházejí stejným filtrem: rozsahy podle jmenovitého výkonu, kontroly wallboxu výše, celková energie nikdy neklesá a roste nejvýš tak rychle, jak dovolí naměřený výkon, poškozený vzorek se zahodí celý, základ se ukládá. Poškozený vzorek se nezveřejní a neposune čas posledního úspěšného čtení. Celková energie nového wallboxu se zobrazí, až ji potvrdí druhý vzorek. Diagnostika wallboxu obsahuje `validation` se statistikou odmítnutí.
 
 1. Začněte se zapnutou kontrolou a **normální** přísností.
 2. Prohlédněte `recent` a porovnejte údaje i časy s displejem střídače nebo jiným spolehlivým zdrojem.
