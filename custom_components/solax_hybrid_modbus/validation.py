@@ -42,6 +42,9 @@ from .consistency import CheckFailure, CheckReport, frame_checks
 _LOGGER = logging.getLogger(__name__)
 
 SNAPSHOT_VERSION = 1
+# Only the AC current rule changed. A previous firmware-specific exclusion
+# for another check must survive the upgrade.
+AC_CURRENT_RULE_VERSION = 2
 
 # A counter that drops by at most this much is rounding/jitter (HACS#214).
 COUNTER_JITTER = 0.1
@@ -1022,6 +1025,7 @@ class DataValidator:
         stats = self.stats
         return {
             "version": SNAPSHOT_VERSION,
+            "ac_current_rule": AC_CURRENT_RULE_VERSION,
             "saved_at": self._last_now.isoformat() if self._last_now else None,
             "keys": keys,
             "stats": {
@@ -1063,6 +1067,9 @@ class DataValidator:
             if state is not None:
                 self._states[key] = state
         self._restore_stats(data.get("stats"))
+        if data.get("ac_current_rule") != AC_CURRENT_RULE_VERSION:
+            for name in ("ac_current", "ac1_current", "ac2_current", "ac3_current"):
+                self.stats.disabled_checks.pop(name, None)
 
     # -- internals ----------------------------------------------------------
 
