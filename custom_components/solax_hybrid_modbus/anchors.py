@@ -96,7 +96,13 @@ class BlockGuard:
         self.counter_high: dict[str, int] = {}
         # Field key -> polls in a row whose both reads failed the anchor.
         self.persisting: dict[str, int] = {}
+        self._counted: set[str] = set()
         self.disabled: set[str] = set()
+
+    def begin_poll(self) -> None:
+        """Only failures seen in the preceding poll can continue a streak."""
+        self.persisting = {k: v for k, v in self.persisting.items() if k in self._counted}
+        self._counted.clear()
 
     def failures(self, block: Block, regs: Sequence[int]) -> list[AnchorFailure]:
         """Return the anchors of ``block`` that ``regs`` violate."""
@@ -159,7 +165,8 @@ class BlockGuard:
     def persisted(self, keys: set[str]) -> list[str]:
         """Count anchors that failed in both reads; return the ones now disabled."""
         disabled: list[str] = []
-        for key in keys:
+        for key in keys - self._counted:
+            self._counted.add(key)
             count = self.persisting.get(key, 0) + 1
             self.persisting[key] = count
             if count >= DISABLE_AFTER_POLLS and key != "*":
@@ -180,7 +187,10 @@ def find_shift(guard: BlockGuard, block: Block, regs: Sequence[int]) -> int | No
     bytes belong to something else). Only a block with at least two anchors
     is explained this way.
     """
-    if sum(1 for f in block.fields if anchor_kind(f) not in (None, "counter")) < 2:
+    if sum(
+        1 for f in block.fields
+        if f.key not in guard.disabled and anchor_kind(f) not in (None, "counter")
+    ) < 2:
         return None
     data = b"".join((r & 0xFFFF).to_bytes(2, "big") for r in regs)
     for size in range(1, MAX_SHIFT_BYTES + 1):

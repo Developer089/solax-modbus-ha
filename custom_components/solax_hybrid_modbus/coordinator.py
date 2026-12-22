@@ -193,7 +193,7 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Validate a poll; read the inverter once more if it looks corrupted."""
 
         async def read_again() -> tuple[dict[str, Any], datetime]:
-            return await self.inverter.read_runtime_data(), dt_util.utcnow()
+            return await self.inverter.read_runtime_data(reread=True), dt_util.utcnow()
 
         outcome = await self.second_reader.validate(self.validator, raw, now, read_again)
         self.last_raw = dict(outcome.raw)

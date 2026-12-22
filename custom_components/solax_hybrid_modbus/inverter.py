@@ -196,9 +196,11 @@ class SolaxInverter:
         assert self.model is not None
         return [f.key for f in self.fields] + derived_keys(self.model)
 
-    async def read_runtime_data(self) -> dict[str, Any]:
+    async def read_runtime_data(self, *, reread: bool = False) -> dict[str, Any]:
         """Read every block, decode and derive. Raises Modbus errors."""
         assert self.model is not None
+        if not reread:
+            self.guard.begin_poll()
         values: dict[str, Any] = {}
         for block in self.blocks:
             fields = [f for f in block.fields if f.key not in self.unreadable]
@@ -296,7 +298,7 @@ class SolaxInverter:
             return second
         keys = {f.key for f in failures}
         keys2 = {f.key for f in failures2}
-        if keys2 <= keys:
+        if keys2 == keys and "*" not in keys:
             stats.persisting += 1
             for key in guard.persisted(keys2):
                 _LOGGER.info("Anchor %s fails in every read; no longer checked", key)

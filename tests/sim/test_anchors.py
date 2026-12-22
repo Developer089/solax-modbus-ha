@@ -195,6 +195,52 @@ async def test_a_repeating_unknown_status_code_is_passed_on_and_then_no_longer_c
         await server.stop()
 
 
+async def test_whole_poll_rereads_do_not_disable_an_anchor_early() -> None:
+    sim, server, inverter = await _setup()
+    try:
+        run_mode = next(f for f in inverter.fields if f.key == "run_mode")
+        sim.input[run_mode.address] = 77
+        for _ in range(2):
+            await inverter.read_runtime_data()
+            await inverter.read_runtime_data(reread=True)
+            assert "run_mode" not in inverter.guard.disabled
+        await inverter.read_runtime_data()
+        assert "run_mode" in inverter.guard.disabled
+    finally:
+        await inverter.close()
+        await server.stop()
+
+
+def test_another_failed_anchor_breaks_the_previous_streak() -> None:
+    guard = BlockGuard()
+    for key in ("a", "a", "b", "a", "a"):
+        guard.begin_poll()
+        assert guard.persisted({key}) == []
+    assert not guard.disabled
+
+
+async def test_subset_of_failed_anchors_is_not_the_same_failure() -> None:
+    _sim, server, inverter = await _setup()
+    try:
+        block = inverter.blocks[_block_index(inverter, "inverter_frequency_l1")]
+        offsets = {f.key: f.address - block.address for f in block.fields}
+
+        def one(regs):
+            regs[offsets["inverter_voltage_l1"]] = 6000
+            return regs
+
+        def two(regs):
+            regs[offsets["inverter_frequency_l2"]] = 9100
+            return one(regs)
+
+        _corrupt_block(server, inverter, "inverter_frequency_l1", two, one)
+        with pytest.raises(CorruptBlockError):
+            await inverter.read_runtime_data()
+    finally:
+        await inverter.close()
+        await server.stop()
+
+
 async def test_another_serial_number_after_a_reconnect_discards_the_poll() -> None:
     sim, server, inverter = await _setup()
     try:
