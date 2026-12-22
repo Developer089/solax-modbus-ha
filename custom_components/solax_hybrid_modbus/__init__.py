@@ -23,12 +23,13 @@ from .const import (
     PLATFORMS,
     STORAGE_KEY,
     STORAGE_VERSION,
+    TRANSPORT_STATS,
 )
 from .controls import SolaxControls
 from .coordinator import SolaxConfigEntry, SolaxCoordinator, SolaxRuntimeData
 from .evc_coordinator import ChargerCoordinator
 from .legacy import async_give_back, async_take_over
-from .modbus import ModbusError
+from .modbus import ModbusError, TransportStats
 from .models import UnsupportedModelError
 from .repairs import async_delete_entry_issues
 
@@ -75,8 +76,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SolaxConfigEntry) -> boo
             raise
         await hass.config_entries.async_forward_entry_setups(entry, charger.platforms)
         return True
+    stats = hass.data.setdefault(TRANSPORT_STATS, {}).setdefault(entry.entry_id, TransportStats())
     try:
-        inverter = await async_identify(dict(entry.data), dict(entry.options))
+        inverter = await async_identify(dict(entry.data), dict(entry.options), stats)
     except UnsupportedModelError as err:
         raise ConfigEntryError(f"Unsupported inverter: {err}") from err
     except (ModbusError, OSError, TimeoutError) as err:
@@ -145,5 +147,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: SolaxConfigEntry) -> bo
 async def async_remove_entry(hass: HomeAssistant, entry: SolaxConfigEntry) -> None:
     """Give taken-over entities back; remove the validator state and issues."""
     async_give_back(hass, entry)
+    hass.data.get(TRANSPORT_STATS, {}).pop(entry.entry_id, None)
     await Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}").async_remove()
     async_delete_entry_issues(hass, entry.entry_id)

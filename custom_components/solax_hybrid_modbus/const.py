@@ -23,6 +23,9 @@ MANUFACTURER: Final = "SolaX Power"
 CONF_DEVICE_TYPE: Final = "device_type"
 EV_CHARGER: Final = "ev_charger"
 EVC_SAMPLES: Final = f"{DOMAIN}.evc_samples"
+# Transport counters per entry since the start of Home Assistant; they outlive a
+# failed setup, so diagnostics can show them while the entry is not loaded.
+TRANSPORT_STATS: Final = f"{DOMAIN}.transport_stats"
 
 CONF_FRAMING: Final = "framing"  # "tcp" | "rtu_over_tcp" | "rtu_serial"
 CONF_DEVICE: Final = "device"  # serial port path (USB RS485 adapter)

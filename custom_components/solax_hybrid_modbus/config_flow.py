@@ -93,6 +93,7 @@ from .modbus import (
     ModbusClient,
     ModbusError,
     SerialModbusClient,
+    TransportStats,
 )
 from .models import UnsupportedModelError
 
@@ -319,9 +320,18 @@ def build_charger(hass: HomeAssistant, data, options) -> ChargerClient | Charger
     )
 
 
-async def async_identify(data: dict[str, Any], options: dict[str, Any] | None = None) -> SolaxInverter:
-    """Connect and identify the inverter. Raises ModbusError/UnsupportedModelError."""
+async def async_identify(
+    data: dict[str, Any],
+    options: dict[str, Any] | None = None,
+    stats: TransportStats | None = None,
+) -> SolaxInverter:
+    """Connect and identify the inverter. Raises ModbusError/UnsupportedModelError.
+
+    ``stats`` continues the counters of earlier connections of the same entry.
+    """
     inverter = build_inverter(data, options)
+    if stats is not None:
+        inverter.client.stats = stats
     generation = data.get(CONF_GENERATION, GENERATION_AUTO)
     try:
         await inverter.identify(

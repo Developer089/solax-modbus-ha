@@ -16,10 +16,12 @@ from typing import Any
 import serialx
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
 
-from .const import CONF_DEVICE
+from .const import CONF_DEVICE, STORAGE_KEY, STORAGE_VERSION, TRANSPORT_STATS
 from .coordinator import SolaxConfigEntry
 from .evc_coordinator import ChargerCoordinator
 from .modbus import FRAMING_RTU_SERIAL
@@ -93,11 +95,47 @@ def _validation_stats(validator: Any) -> dict[str, Any] | None:
     }
 
 
+def _redact_endpoint(entry: SolaxConfigEntry, text: str | None) -> str | None:
+    """Remove the host or serial port path from an error message."""
+    for key in (CONF_HOST, CONF_DEVICE):
+        if text and (value := entry.data.get(key)):
+            text = text.replace(str(value), REDACTED)
+    return text
+
+
+async def _async_not_loaded(hass: HomeAssistant, entry: SolaxConfigEntry) -> dict[str, Any]:
+    """Diagnostics of an entry that is not loaded (setup retry, disabled).
+
+    Shows why, the transport counters since the start of Home Assistant and
+    the validation statistics saved after the last successful polls.
+    """
+    transport = hass.data.get(TRANSPORT_STATS, {}).get(entry.entry_id)
+    stats = asdict(transport) if transport else None
+    if stats:
+        stats["last_error"] = _redact_endpoint(entry, stats["last_error"])
+    try:
+        stored = await Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}").async_load()
+    except Exception:  # noqa: BLE001 - a corrupt store must not break diagnostics
+        stored = None
+    if not isinstance(stored, dict):
+        stored = {}
+    return _jsonable({
+        "entry": async_redact_data(entry.as_dict(), TO_REDACT | {CONF_DEVICE}),
+        "loaded": False,
+        "state": entry.state,
+        "reason": _redact_endpoint(entry, entry.reason),
+        "transport": {"stats": stats},
+        "last_saved": {"saved_at": stored.get("saved_at"), "validation": stored.get("stats")},
+    })
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: SolaxConfigEntry
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
-    runtime = entry.runtime_data
+    runtime = getattr(entry, "runtime_data", None)
+    if runtime is None or entry.state is not ConfigEntryState.LOADED:
+        return await _async_not_loaded(hass, entry)
     if isinstance(runtime, ChargerCoordinator):
         return _jsonable({
             "entry": async_redact_data(entry.as_dict(), TO_REDACT | {CONF_DEVICE}),
@@ -119,6 +157,7 @@ async def async_get_config_entry_diagnostics(
         "unit": client.unit,
         "stats": asdict(client.stats),
     }
+    transport["stats"]["last_error"] = _redact_endpoint(entry, client.stats.last_error)
     if client.framing == FRAMING_RTU_SERIAL:
         device = await _async_redacted_device(hass, client.device)
         entry_dict["data"][CONF_DEVICE] = device

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -21,6 +22,7 @@ from custom_components.solax_hybrid_modbus.const import (
     CONF_STOPBITS,
     CONF_UNIT,
     DOMAIN,
+    TRANSPORT_STATS,
 )
 from custom_components.solax_hybrid_modbus.diagnostics import (
     async_get_config_entry_diagnostics,
@@ -28,7 +30,7 @@ from custom_components.solax_hybrid_modbus.diagnostics import (
 )
 
 from ..sim.solax_sim import SolaxSimulator
-from .conftest import HOST, poll
+from .conftest import HOST, FakeClient, poll
 
 
 async def test_diagnostics_are_redacted(
@@ -130,3 +132,40 @@ async def test_a_corrupted_answer_is_read_again_and_shown_in_diagnostics(
     assert checks["stats"]["anchor_failures"] == 0
     assert diag["validation"]["stats"]["rejected_polls"] == 1
     assert sim.serial not in json.dumps(diag)
+
+
+async def test_diagnostics_while_setup_is_retried(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator
+) -> None:
+    """The entry was loaded once; after a reload the inverter does not answer."""
+    rejected = ready.runtime_data.coordinator.validator.stats
+    rejected.total_rejected = 7
+    before = ready.runtime_data.inverter.client.stats.requests
+    FakeClient.offline = True
+    await hass.config_entries.async_reload(ready.entry_id)
+    await hass.async_block_till_done()
+    assert ready.state is ConfigEntryState.SETUP_RETRY
+    stats = hass.data[TRANSPORT_STATS][ready.entry_id]
+    stats.last_error = f"cannot connect to {HOST}:502: refused"
+    diag = await async_get_config_entry_diagnostics(hass, ready)
+    text = json.dumps(diag)
+    assert sim.serial not in text
+    assert HOST not in text
+    assert diag["loaded"] is False
+    assert diag["state"] == "setup_retry"
+    assert "simulated outage" in diag["reason"]
+    assert diag["entry"]["options"] == dict(ready.options)
+    assert diag["transport"]["stats"]["requests"] > before
+    assert diag["transport"]["stats"]["failures"] >= 1
+    assert diag["last_saved"]["saved_at"]
+    assert diag["last_saved"]["validation"]["total_rejected"] == 7
+
+
+async def test_diagnostics_of_an_entry_never_set_up(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    mock_config_entry.add_to_hass(hass)
+    diag = await async_get_config_entry_diagnostics(hass, mock_config_entry)
+    assert diag["state"] == "not_loaded"
+    assert diag["transport"]["stats"] is None
+    assert diag["last_saved"] == {"saved_at": None, "validation": None}
