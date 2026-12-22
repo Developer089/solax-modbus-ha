@@ -131,6 +131,7 @@ class SolaxInverter:
         if not plausible_serial(serial):
             raise UnsupportedModelError(f"no serial number in registers 0x00-0x06 ({serial!r})")
         self.serial = serial
+        self._serial_checked_at = self.client.stats.reconnects
         if generation:
             model = model_for_generation(generation, phases or X1)
         else:
@@ -141,7 +142,7 @@ class SolaxInverter:
         self.fields = fields_for(self.model)
         self.blocks = plan_blocks(self.fields)
         await self._calibrate()
-        self._serial_checked_at = self.client.stats.reconnects
+        await self._check_serial()
 
     async def _read_metadata(self, model: InverterModel) -> None:
         self.model = model
@@ -219,17 +220,16 @@ class SolaxInverter:
         reconnects = self.client.stats.reconnects
         if not self.serial or self._serial_checked_at in (None, reconnects):
             return
-        try:
-            regs = await self.client.read_holding(SERIAL_ADDRESS, SERIAL_WORDS)
-        except ModbusExceptionResponse:
-            return
+        # A Modbus exception is not proof of identity. Leave the connection
+        # unverified and discard this poll until a serial read succeeds.
+        regs = await self.client.read_holding(SERIAL_ADDRESS, SERIAL_WORDS)
         self.frame_stats.serial_checks += 1
         if decode_ascii(regs) != self.serial:
             self.frame_stats.serial_mismatches += 1
             raise SerialMismatchError(
                 "another serial number answers after a reconnect; poll discarded"
             )
-        self._serial_checked_at = reconnects
+        self._serial_checked_at = self.client.stats.reconnects
 
     def frame_diagnostics(self) -> dict[str, Any]:
         """Block check counters and the last rejected block (no serial number)."""

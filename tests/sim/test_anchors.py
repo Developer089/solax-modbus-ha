@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 import random
+from unittest.mock import patch
 
 import pytest
 
@@ -25,7 +26,7 @@ from custom_components.solax_hybrid_modbus.inverter import (
     SerialMismatchError,
     SolaxInverter,
 )
-from custom_components.solax_hybrid_modbus.modbus import ModbusClient
+from custom_components.solax_hybrid_modbus.modbus import ModbusClient, ModbusExceptionResponse
 
 from .solax_sim import (
     TZ,
@@ -211,6 +212,29 @@ async def test_another_serial_number_after_a_reconnect_discards_the_poll() -> No
         assert inverter.frame_stats.serial_checks == 2
         await inverter.read_runtime_data()
         assert inverter.frame_stats.serial_checks == 2  # checked once per reconnect
+    finally:
+        await inverter.close()
+        await server.stop()
+
+
+async def test_serial_exception_does_not_bypass_a_previous_mismatch() -> None:
+    sim, server, inverter = await _setup()
+    try:
+        sim.holding[3] ^= 0x0101
+        server.faults.drop_next = 1
+        with pytest.raises(SerialMismatchError):
+            await inverter.read_runtime_data()
+        original = sim.read
+
+        def refuse_serial(function, address, count):
+            if function == 3 and address == 0:
+                return 2
+            return original(function, address, count)
+
+        with patch.object(sim, "read", refuse_serial), pytest.raises(ModbusExceptionResponse):
+            await inverter.read_runtime_data()
+        with pytest.raises(SerialMismatchError):
+            await inverter.read_runtime_data()
     finally:
         await inverter.close()
         await server.stop()
