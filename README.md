@@ -2,14 +2,14 @@
 
 # SolaX Hybrid Modbus for Home Assistant
 
-Local integration for SolaX hybrid and AC/Fit inverters over **Modbus TCP** (Pocket WiFi/LAN dongle) or **RTU over TCP** (RS485-to-Ethernet converter), with validation **before readings reach entity states, long-term statistics and the Energy dashboard**. **Read-only by default**; optional controls write settings safely. No cloud account is needed and no Python package is installed.
+Local integration for SolaX hybrid and AC/Fit inverters over **Modbus TCP** (Pocket WiFi/LAN dongle), **RTU over TCP** (RS485-to-Ethernet converter) or **Modbus RTU through a USB RS485 adapter** plugged into the Home Assistant host, with validation **before readings reach entity states, long-term statistics and the Energy dashboard**. **Read-only by default**; optional controls write settings safely. No cloud account is needed; the only Python package it uses, `serialx` (for the USB adapter), comes with Home Assistant.
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
 [![Integration](https://img.shields.io/badge/type-local__polling-brightgreen.svg)](https://www.home-assistant.io/)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00.svg?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/developer089)
 [![SolarML pilot](https://img.shields.io/badge/SolarML-join%20the%20pilot-F7B500.svg)](https://solarml.cz/en/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)
 
-> **Early development version — not yet tested on real hardware.** The register map follows the SolaX Modbus documents and the long-running community integration; it is verified against a simulator in the tests. Reports with diagnostics are welcome. Requires **Home Assistant 2026.1 or newer**.
+> **Early development version — not yet tested on real hardware.** The register map follows the SolaX Modbus documents and the long-running community integration; it is verified against a simulator in the tests. Reports with diagnostics are welcome. Requires **Home Assistant 2026.5 or newer**.
 
 ## Smarter control with SolarML (pilot program)
 
@@ -50,8 +50,31 @@ The model is recognised from the serial number. PV-only lines (MIC, Mini, Boost,
 | Pocket WiFi 3.0 / LAN 3.0 dongle | Modbus TCP, port 502, unit 1 | Recent dongle firmware may have removed the local Modbus server ([#2336](https://github.com/wills106/homeassistant-solax-modbus/issues/2336)); then use RS485. |
 | RS485-to-Ethernet converter (transparent) | RTU over TCP | Most reliable. Wire to the inverter's COM/RS485 port. |
 | RS485 converter as Modbus gateway | Modbus TCP | |
+| USB RS485 adapter on the Home Assistant host | Modbus RTU (serial port) | No network device in between. See [USB RS485 adapter](#usb-rs485-adapter). |
 
 **Only one Modbus client per inverter.** A dongle or converter usually serves one client; two integrations polling the same inverter disturb each other.
+
+### USB RS485 adapter
+
+For example a Raspberry Pi with Home Assistant OS next to the inverter, and a USB RS485 adapter (FTDI, CH340, CP2102 …).
+
+**Wiring**
+
+- Use a twisted pair (one pair of a network cable is fine). Connect **A to A** (also marked A+, D+, 485+) and **B to B** (B−, D−, 485−) on the inverter's RS485 interface — the COM port on most hybrids; the pins are in the inverter's manual. Connect GND too if both sides have it.
+- **If the inverter does not answer, swap A and B.** Manufacturers do not agree on which wire is A; swapping is harmless.
+- **Termination:** an RS485 line is terminated with **120 Ω across A and B at both ends**. A short cable of a few metres usually works without it; on a longer cable, or with timeouts and CRC errors, switch on the 120 Ω resistor of the adapter (many have a jumper or DIP switch) and check whether the inverter end is terminated (see its manual). Never terminate in the middle of the line.
+- **Only one master on the line.** The adapter is the Modbus master. Nothing else may poll the inverter on the same pair — no second adapter, data logger or another Home Assistant. Two masters talking at once corrupt each other's frames.
+
+**Settings**
+
+| Field | Value |
+|---|---|
+| Serial port | Prefer **`/dev/serial/by-id/usb-…`**: it stays the same after a restart. `/dev/ttyUSB0` may change when another USB device is plugged in. In Home Assistant OS the paths are listed under **Settings → System → Hardware → ⋮ All hardware**. The list in the dialog shows by-id paths first; you can also type a path. |
+| Baud rate | **19200** for Gen4, Gen5 and Gen6; **9600** for Gen2 and Gen3. Use 115200 only if it is set on the inverter. The value must match the inverter's RS485/Modbus setting. |
+| Parity / stop bits | None / 1 (8N1), the SolaX default. |
+| Modbus unit ID | 1 unless changed on the inverter. |
+
+The integration keeps the port open, sends one request at a time and keeps the line silent for at least 3.5 characters between frames, as Modbus RTU requires. Adapters that echo what they send (some RS485 boards without automatic direction control) are not supported.
 
 ## Installation
 
@@ -73,11 +96,15 @@ Copy `custom_components/solax_hybrid_modbus` into `/config/custom_components/` (
 
 ## Configuration
 
+The first step asks how the inverter is connected: **Network** (dongle or RS485-to-Ethernet converter) or **USB RS485 adapter**.
+
 | Field | Default | Meaning |
 |---|---|---|
-| Host | required | IP address or hostname of the dongle or converter |
-| Port | 502 | |
-| Framing | Modbus TCP | RTU over TCP for a transparent RS485 converter |
+| Host | required | Network: IP address or hostname of the dongle or converter |
+| Port | 502 | Network |
+| Framing | Modbus TCP | Network: RTU over TCP for a transparent RS485 converter |
+| Serial port | first by-id port | USB: the adapter, see above |
+| Baud rate / parity / stop bits | 19200 / none / 1 | USB |
 | Modbus unit ID | 1 | |
 | Inverter generation | auto-detect | Force a register map only if the serial prefix is unknown |
 | Phases | X1 | Used only with a forced generation |
@@ -95,6 +122,8 @@ Options (the **Configure** dialog; saving reloads the entry and keeps the counte
 | Grace period when offline | 300 s | last values stay available |
 | Report 0 W when offline | off | PV/AC/backup power after the grace period |
 | Inverter controls | off | see below |
+
+To change the connection later (for example from the dongle to a USB adapter) use **Reconfigure** in the entry's ⋮ menu; the entities and their history stay.
 
 ## Entities
 
@@ -124,13 +153,14 @@ If `solax_modbus` is set up, adding this integration offers to **take over its e
 ## Troubleshooting
 
 1. **Cannot connect** – check host/port/unit, that no other client is connected, and the dongle firmware; try an RS485 converter.
+   **USB adapter:** check the port path and the baud rate (19200 for Gen4+, 9600 for Gen2/Gen3), swap A and B, make sure nothing else polls the inverter on the same line and no other integration or app (for example the community integration or a Modbus app) has the port open. Timeouts or CRC errors in the diagnostics (`transport.stats`) on a long cable point to missing termination or a missing GND.
 2. **Many rejected readings** – look at `recent` in **Rejected readings**; set the rated power and grid limit if they are wrong; make sure only one client polls the inverter.
 3. **A write is refused or reverts** – set **Settings lock** to *unlocked (advanced)*, then retry.
-4. Download diagnostics from the entry's ⋮ menu (host and serial are redacted) and open an issue.
+4. Download diagnostics from the entry's ⋮ menu (host and serial numbers are redacted; a serial port path is kept unless it contains the adapter's serial number) and open an issue.
 
 ## Limitations
 
-- Not yet verified on real hardware.
+- Not yet verified on real hardware. This includes the USB RS485 connection: it is tested against a simulated inverter on a pseudo-terminal, not on a real line.
 - A wrong register mapping that yields plausible values cannot be detected by plausibility checks.
 - Gen3 remote control and PV-only inverters are not supported.
 

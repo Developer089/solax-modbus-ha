@@ -2,7 +2,7 @@
   "name": "SolaX Hybrid Modbus",
   "content_in_root": false,
   "render_readme": true,
-  "homeassistant": "2026.1.0",
+  "homeassistant": "2026.5.0",
   "zip_release": true,
   "filename": "solax_hybrid_modbus.zip"
 }

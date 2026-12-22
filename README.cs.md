@@ -2,14 +2,14 @@
 
 # SolaX Hybrid Modbus pro Home Assistant
 
-Lokální integrace pro hybridní a AC/Fit střídače SolaX přes **Modbus TCP** (Pocket WiFi/LAN dongle) nebo **RTU přes TCP** (převodník RS485 na Ethernet). Hodnoty ověřuje **dříve, než se dostanou do stavů entit, dlouhodobých statistik a panelu Energie**. **Ve výchozím stavu jen čte**; volitelné ovládání zapisuje nastavení bezpečně. Nepotřebuje cloudový účet a neinstaluje žádný balíček Pythonu.
+Lokální integrace pro hybridní a AC/Fit střídače SolaX přes **Modbus TCP** (Pocket WiFi/LAN dongle), **RTU přes TCP** (převodník RS485 na Ethernet) nebo **Modbus RTU přes USB převodník RS485** zapojený přímo do počítače s Home Assistantem. Hodnoty ověřuje **dříve, než se dostanou do stavů entit, dlouhodobých statistik a panelu Energie**. **Ve výchozím stavu jen čte**; volitelné ovládání zapisuje nastavení bezpečně. Nepotřebuje cloudový účet; jediný balíček Pythonu, který používá, `serialx` (pro USB převodník), je součástí Home Assistantu.
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
 [![Integration](https://img.shields.io/badge/type-local__polling-brightgreen.svg)](https://www.home-assistant.io/)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00.svg?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/developer089)
 [![SolarML pilot](https://img.shields.io/badge/SolarML-pilotn%C3%AD%20program-F7B500.svg)](https://solarml.cz/pilot?utm_source=github&utm_medium=readme&utm_campaign=solax)
 
-> **Raná vývojová verze – zatím neověřená na skutečném střídači.** Mapa registrů vychází z dokumentů SolaX Modbus a z dlouho používané komunitní integrace; v testech je ověřená proti simulátoru. Hlášení s diagnostikou jsou vítána. Vyžaduje **Home Assistant 2026.1 nebo novější**.
+> **Raná vývojová verze – zatím neověřená na skutečném střídači.** Mapa registrů vychází z dokumentů SolaX Modbus a z dlouho používané komunitní integrace; v testech je ověřená proti simulátoru. Hlášení s diagnostikou jsou vítána. Vyžaduje **Home Assistant 2026.5 nebo novější**.
 
 ## Chytřejší řízení se SolarML (pilotní program)
 
@@ -50,8 +50,31 @@ Model se pozná podle sériového čísla. Síťové řady bez baterie (MIC, Min
 | Pocket WiFi 3.0 / LAN 3.0 dongle | Modbus TCP, port 502, unit 1 | novější firmware donglu mohl lokální Modbus server odstranit ([#2336](https://github.com/wills106/homeassistant-solax-modbus/issues/2336)); pak použijte RS485 |
 | Převodník RS485 na Ethernet (transparentní) | RTU přes TCP | nejspolehlivější; zapojení do portu COM/RS485 střídače |
 | Převodník RS485 jako Modbus brána | Modbus TCP | |
+| USB převodník RS485 v počítači s Home Assistantem | Modbus RTU (sériový port) | bez síťového zařízení mezi; viz [USB převodník RS485](#usb-převodník-rs485) |
 
 **Se střídačem smí komunikovat jen jeden Modbus klient.** Dongle i převodník obvykle obslouží jednoho klienta; dvě integrace na jednom střídači se ruší.
+
+### USB převodník RS485
+
+Například Raspberry Pi s Home Assistant OS u střídače a USB převodník RS485 (FTDI, CH340, CP2102 …).
+
+**Zapojení**
+
+- Použijte kroucený pár (stačí jeden pár síťového kabelu). Zapojte **A na A** (značené také A+, D+, 485+) a **B na B** (B−, D−, 485−) na rozhraní RS485 střídače – u většiny hybridů port COM; piny najdete v návodu ke střídači. Pokud mají obě strany GND, propojte i ten.
+- **Když střídač neodpovídá, prohoďte A a B.** Výrobci se neshodnou, který vodič je A; prohození nic nepoškodí.
+- **Zakončení:** linka RS485 se zakončuje **odporem 120 Ω mezi A a B na obou koncích**. Krátký kabel o pár metrech obvykle funguje i bez něj; u delšího kabelu nebo při timeoutech a chybách CRC zapněte 120 Ω odpor na převodníku (mnohé mají propojku nebo DIP přepínač) a ověřte, zda je zakončený i konec u střídače (viz jeho návod). Nikdy nezakončujte uprostřed linky.
+- **Na lince smí být jen jeden master.** Master je převodník. Nic jiného se na stejném páru nesmí střídače ptát – žádný druhý převodník, datalogger ani další Home Assistant. Dva mastery mluvící zároveň si navzájem poškodí rámce.
+
+**Nastavení**
+
+| Položka | Hodnota |
+|---|---|
+| Sériový port | Přednostně **`/dev/serial/by-id/usb-…`**: po restartu zůstává stejná. `/dev/ttyUSB0` se může změnit, když připojíte jiné USB zařízení. V Home Assistant OS jsou cesty v **Nastavení → Systém → Hardware → ⋮ Veškerý hardware**. Seznam v dialogu ukazuje cesty by-id jako první; cestu lze i napsat. |
+| Rychlost | **19200** pro Gen4, Gen5 a Gen6; **9600** pro Gen2 a Gen3. 115200 jen pokud je tak nastavený střídač. Hodnota musí odpovídat nastavení RS485/Modbus ve střídači. |
+| Parita / stop bity | žádná / 1 (8N1), výchozí u SolaX. |
+| Modbus adresa | 1, pokud nebyla na střídači změněna. |
+
+Integrace drží port otevřený, posílá vždy jen jeden dotaz a mezi rámci nechá linku v klidu aspoň 3,5 znaku, jak Modbus RTU vyžaduje. Převodníky, které vracejí vlastní vysílání (echo; některé desky RS485 bez automatického řízení směru), podporované nejsou.
 
 ## Instalace
 
@@ -73,16 +96,22 @@ Zkopírujte `custom_components/solax_hybrid_modbus` do `/config/custom_component
 
 ## Nastavení
 
+První krok se ptá na způsob připojení: **Síť** (dongle nebo převodník RS485 na Ethernet) nebo **USB převodník RS485**.
+
 | Položka | Výchozí | Význam |
 |---|---|---|
-| Adresa | povinná | IP adresa nebo název donglu či převodníku |
-| Port | 502 | |
-| Rámcování | Modbus TCP | RTU přes TCP pro transparentní převodník RS485 |
+| Adresa | povinná | síť: IP adresa nebo název donglu či převodníku |
+| Port | 502 | síť |
+| Rámcování | Modbus TCP | síť: RTU přes TCP pro transparentní převodník RS485 |
+| Sériový port | první port by-id | USB: převodník, viz výše |
+| Rychlost / parita / stop bity | 19200 / žádná / 1 | USB |
 | Modbus adresa | 1 | |
 | Generace | automaticky | ruční volba jen při neznámém prefixu sériového čísla |
 | Fáze | X1 | jen při ruční volbě generace |
 
 Možnosti (**Konfigurovat**; uložení integraci znovu načte a zachová základ čítačů): interval čtení 10 s, časový limit 3 s, opakování 1, filtr zapnutý s běžnou přísností, okno kolem půlnoci 30 min, jmenovitý výkon (0 = ze střídače), limit přípojky (0 = max(4 × výkon, 50 kW)), tolerance výpadku 300 s, 0 W při výpadku (vypnuto), ovládání střídače (vypnuto).
+
+Připojení lze později změnit (například z donglu na USB převodník) volbou **Překonfigurovat** v nabídce ⋮ záznamu; entity i jejich historie zůstanou.
 
 ## Entity
 
@@ -110,13 +139,14 @@ Pokud je nastavená integrace `solax_modbus`, přidání této integrace nabídn
 ## Řešení potíží
 
 1. **Nelze se připojit** – zkontrolujte adresu, port, unit ID, že není připojený jiný klient, a firmware donglu; zkuste převodník RS485.
+   **USB převodník:** zkontrolujte cestu k portu a rychlost (19200 pro Gen4+, 9600 pro Gen2/Gen3), prohoďte A a B, ověřte, že se na stejné lince střídače nic jiného neptá a že port nemá otevřený jiná integrace nebo doplněk (například komunitní integrace nebo Modbus doplněk). Timeouty nebo chyby CRC v diagnostice (`transport.stats`) na dlouhém kabelu ukazují na chybějící zakončení nebo GND.
 2. **Mnoho odmítnutých hodnot** – podívejte se na `recent` u senzoru **Odmítnuté hodnoty**; nastavte správný jmenovitý výkon a limit přípojky; ověřte, že střídač čte jen jeden klient.
 3. **Zápis se odmítne nebo vrátí** – nastavte **Zámek nastavení** na *odemčeno (rozšířené)* a zkuste znovu.
-4. Stáhněte diagnostiku z nabídky ⋮ záznamu (adresa a sériové číslo jsou skryté) a založte issue.
+4. Stáhněte diagnostiku z nabídky ⋮ záznamu (adresa a sériová čísla jsou skrytá; cesta k sériovému portu zůstane, pokud neobsahuje sériové číslo převodníku) a založte issue.
 
 ## Omezení
 
-- Zatím neověřeno na skutečném střídači.
+- Zatím neověřeno na skutečném střídači. To platí i pro připojení přes USB RS485: je testované proti simulovanému střídači na pseudoterminálu, ne na skutečné lince.
 - Chybné mapování registru, které dává věrohodné hodnoty, kontroly věrohodnosti neodhalí.
 - Dálkové řízení Gen3 a síťové střídače nejsou podporované.
 

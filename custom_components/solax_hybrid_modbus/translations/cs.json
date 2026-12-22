@@ -4,6 +4,14 @@
       "user": {
         "title": "Připojení k hybridnímu střídači SolaX",
         "description": "Hodnoty se ověřují dříve, než se dostanou do Home Assistantu, takže špičky, propady a poškozené rámce nekončí ve statistikách. Se střídačem má komunikovat vždy jen jeden Modbus klient.",
+        "menu_options": {
+          "network": "Síť: Pocket WiFi/LAN dongle nebo převodník RS485 na Ethernet",
+          "usb": "USB převodník RS485 připojený k tomuto Home Assistantu"
+        }
+      },
+      "network": {
+        "title": "Připojení po síti",
+        "description": "Hodnoty se ověřují dříve, než se dostanou do Home Assistantu, takže špičky, propady a poškozené rámce nekončí ve statistikách. Se střídačem má komunikovat vždy jen jeden Modbus klient.",
         "data": {
           "host": "Adresa",
           "port": "Port",
@@ -21,7 +29,36 @@
           "phases": "Použije se jen při ruční volbě generace."
         }
       },
+      "usb": {
+        "title": "USB převodník RS485",
+        "description": "Svorky A a B převodníku vedou na RS485 střídače (port COM, piny podle návodu ke střídači: A na A, B na B; když střídač neodpovídá, A a B prohoďte). Na lince RS485 smí být jen jeden Modbus master: odpojte další převodník nebo zařízení, které se střídače také ptá.",
+        "data": {
+          "device": "Sériový port",
+          "baudrate": "Rychlost (baud)",
+          "parity": "Parita",
+          "stopbits": "Stop bity",
+          "unit": "Modbus adresa (unit ID)",
+          "generation": "Generace střídače",
+          "phases": "Fáze"
+        },
+        "data_description": {
+          "device": "Vyberte převodník; cesta /dev/serial/by-id/… se po restartu nemění. Cestu lze i napsat.",
+          "baudrate": "19200 pro Gen4 a novější, 9600 pro Gen2/Gen3 (ověřte v nastavení RS485 střídače).",
+          "parity": "SolaX používá žádnou (8N1).",
+          "stopbits": "SolaX používá 1.",
+          "unit": "Modbus adresa střídače (1, pokud nebyla na střídači změněna).",
+          "generation": "Ponechte automatickou detekci; model se pozná podle sériového čísla.",
+          "phases": "Použije se jen při ruční volbě generace."
+        }
+      },
       "reconfigure": {
+        "title": "Změna připojení",
+        "menu_options": {
+          "reconfigure_network": "Síť: dongle nebo převodník RS485 na Ethernet",
+          "reconfigure_usb": "USB převodník RS485"
+        }
+      },
+      "reconfigure_network": {
         "title": "Změna připojení",
         "data": {
           "host": "Adresa",
@@ -35,6 +72,28 @@
           "host": "IP adresa nebo název Pocket WiFi/LAN donglu nebo převodníku RS485 na Ethernet.",
           "port": "Obvykle 502.",
           "framing": "Modbus TCP pro dongle; RTU přes TCP pro transparentní převodník RS485.",
+          "unit": "Modbus adresa střídače (1, pokud nebyla na střídači změněna).",
+          "generation": "Ponechte automatickou detekci; model se pozná podle sériového čísla.",
+          "phases": "Použije se jen při ruční volbě generace."
+        }
+      },
+      "reconfigure_usb": {
+        "title": "Změna připojení",
+        "description": "Svorky A a B převodníku vedou na RS485 střídače (port COM, piny podle návodu ke střídači: A na A, B na B; když střídač neodpovídá, A a B prohoďte). Na lince RS485 smí být jen jeden Modbus master: odpojte další převodník nebo zařízení, které se střídače také ptá.",
+        "data": {
+          "device": "Sériový port",
+          "baudrate": "Rychlost (baud)",
+          "parity": "Parita",
+          "stopbits": "Stop bity",
+          "unit": "Modbus adresa (unit ID)",
+          "generation": "Generace střídače",
+          "phases": "Fáze"
+        },
+        "data_description": {
+          "device": "Vyberte převodník; cesta /dev/serial/by-id/… se po restartu nemění. Cestu lze i napsat.",
+          "baudrate": "19200 pro Gen4 a novější, 9600 pro Gen2/Gen3 (ověřte v nastavení RS485 střídače).",
+          "parity": "SolaX používá žádnou (8N1).",
+          "stopbits": "SolaX používá 1.",
           "unit": "Modbus adresa střídače (1, pokud nebyla na střídači změněna).",
           "generation": "Ponechte automatickou detekci; model se pozná podle sériového čísla.",
           "phases": "Použije se jen při ruční volbě generace."
@@ -54,7 +113,7 @@
       }
     },
     "error": {
-      "cannot_connect": "Nelze se připojit ke střídači. Zkontrolujte adresu, port, rámcování a unit ID a že není připojený jiný Modbus klient.",
+      "cannot_connect": "Nelze se připojit ke střídači. Zkontrolujte adresu, port, rámcování a unit ID (USB: sériový port, rychlost, vodiče A/B a že na lince není jiný Modbus master) a že není připojený jiný Modbus klient.",
       "unsupported_model": "Střídač odpověděl, ale jeho sériové číslo patří modelu, který tato integrace nepodporuje (síťové střídače bez baterie mají jinou mapu registrů). Generaci volte ručně, jen pokud si jste jistí.",
       "unknown": "Neočekávaná chyba.",
       "legacy_entry_loaded": "Nejdřív zakažte záznam SolaX Modbus; stále komunikuje se střídačem."
@@ -106,6 +165,13 @@
       "options": {
         "tcp": "Modbus TCP",
         "rtu_over_tcp": "RTU přes TCP (transparentní převodník)"
+      }
+    },
+    "parity": {
+      "options": {
+        "none": "Žádná",
+        "even": "Sudá",
+        "odd": "Lichá"
       }
     },
     "generation": {

@@ -1,21 +1,66 @@
-"""Diagnostics for SolaX Hybrid Modbus (host and serial number redacted)."""
+"""Diagnostics for SolaX Hybrid Modbus (host and serial numbers redacted).
+
+The serial port path is kept, because it tells which adapter is used, unless
+it contains the adapter's serial number (a /dev/serial/by-id/ name usually
+does): then that part is redacted.
+"""
 
 from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import date, datetime
 from enum import Enum
+import os
 from typing import Any
+
+import serialx
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
+from .const import CONF_DEVICE
 from .coordinator import SolaxConfigEntry
+from .modbus import FRAMING_RTU_SERIAL
 from .sensor import rejection_as_dict
 
 TO_REDACT = {CONF_HOST, "unique_id", "title", "serial_number", "serial", "legacy_name",
              "hub_name", "entities"}
+BY_ID_DIR = "/dev/serial/by-id/"
+
+
+def adapter_serial_number(device: str) -> str | None:
+    """Return the serial number of the USB adapter behind device (blocking).
+
+    Raises LookupError if no present port is that device.
+    """
+    real = os.path.realpath(device)
+    for port in serialx.list_serial_ports():
+        if real in (os.path.realpath(port.device), port.resolved_device):
+            return port.serial_number or None
+    raise LookupError(device)
+
+
+def redact_device(device: str, serial_number: str | None, found: bool) -> str:
+    """Redact the adapter serial number from a serial port path.
+
+    A path without it (/dev/ttyUSB0, a by-id name of an adapter without a
+    serial number) is kept. A by-id path of an adapter that is not plugged in
+    cannot be checked and is redacted as a whole.
+    """
+    if serial_number and serial_number in device:
+        return device.replace(serial_number, REDACTED)
+    if not found and device.startswith(BY_ID_DIR):
+        return REDACTED
+    return device
+
+
+async def _async_redacted_device(hass: HomeAssistant, device: str) -> str:
+    try:
+        serial_number = await hass.async_add_executor_job(adapter_serial_number, device)
+    except (LookupError, OSError, serialx.SerialException):
+        return redact_device(device, None, found=False)
+    return redact_device(device, serial_number, found=True)
 
 
 def _jsonable(value: Any) -> Any:
@@ -43,6 +88,22 @@ async def async_get_config_entry_diagnostics(
     stats = validator.stats
     model = inverter.model
     client = inverter.client
+    entry_dict = async_redact_data(entry.as_dict(), TO_REDACT)
+    transport: dict[str, Any] = {
+        "framing": client.framing,
+        "unit": client.unit,
+        "stats": asdict(client.stats),
+    }
+    if client.framing == FRAMING_RTU_SERIAL:
+        device = await _async_redacted_device(hass, client.device)
+        entry_dict["data"][CONF_DEVICE] = device
+        transport |= {
+            "device": device,
+            "baudrate": client.baudrate,
+            "parity": client.parity,
+            "stopbits": client.stopbits,
+            "request_gap_s": client.request_gap,
+        }
     specs = {
         key: {
             "class": str(spec.sensor_class),
@@ -56,7 +117,7 @@ async def async_get_config_entry_diagnostics(
     }
     return _jsonable(
         {
-            "entry": async_redact_data(entry.as_dict(), TO_REDACT),
+            "entry": entry_dict,
             "inverter": {
                 "model_name": inverter.model_name,
                 "generation": model.generation if model else None,
@@ -75,11 +136,7 @@ async def async_get_config_entry_diagnostics(
                 "blocks": [(b.table, hex(b.address), b.count) for b in inverter.blocks],
                 "serial_number": REDACTED,
             },
-            "transport": {
-                "framing": client.framing,
-                "unit": client.unit,
-                "stats": asdict(client.stats),
-            },
+            "transport": transport,
             "controls": runtime.controls.diagnostics() if runtime.controls else None,
             "validation": {
                 "config": asdict(validator.config),

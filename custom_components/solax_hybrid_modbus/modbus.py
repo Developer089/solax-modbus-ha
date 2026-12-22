@@ -1,6 +1,10 @@
-"""A small asyncio Modbus client for SolaX inverters (TCP and RTU over TCP).
+"""A small asyncio Modbus client for SolaX inverters.
 
-This module is pure: it imports neither Home Assistant nor a Modbus library.
+Three framings: Modbus TCP, Modbus RTU over TCP (an RS485 bridge on the
+network) and Modbus RTU on a local serial port (a USB RS485 adapter).
+
+This module imports neither Home Assistant nor a Modbus library; the serial
+port is opened with serialx, the serial library of Home Assistant core.
 
 Why not pymodbus: the frame checks are the point. A SolaX dongle or an RS485
 bridge that answers late (after a timeout) leaves an old response in the
@@ -15,6 +19,10 @@ shifted to another meaning. This client
 * drops stale answers (an older transaction id) and reads on until the right
   answer or the timeout,
 * closes the connection after any error, so the next request starts clean.
+
+On a serial line the client is the only master: requests never overlap (one
+lock per client) and the line stays silent for at least 3.5 characters
+between frames, as Modbus RTU requires.
 """
 
 from __future__ import annotations
@@ -27,11 +35,19 @@ import struct
 import time
 from typing import Final
 
+import serialx
+
 _LOGGER = logging.getLogger(__name__)
 
 FRAMING_TCP: Final = "tcp"
 FRAMING_RTU_OVER_TCP: Final = "rtu_over_tcp"
-FRAMINGS: Final = (FRAMING_TCP, FRAMING_RTU_OVER_TCP)
+FRAMING_RTU_SERIAL: Final = "rtu_serial"
+FRAMINGS: Final = (FRAMING_TCP, FRAMING_RTU_OVER_TCP)  # network framings
+
+BAUDRATES: Final = (9600, 19200, 115200)
+DEFAULT_BAUDRATE: Final = 19200  # SolaX Gen4 and newer; Gen2/Gen3 use 9600
+PARITIES: Final = ("N", "E", "O")
+STOPBITS: Final = (1, 2)
 
 FC_READ_HOLDING: Final = 0x03
 FC_READ_INPUT: Final = 0x04
@@ -92,6 +108,18 @@ def crc16(data: bytes) -> int:
             else:
                 crc >>= 1
     return crc
+
+
+def rtu_silence(baudrate: int, parity: str = "N", stopbits: int = 1) -> float:
+    """Return the 3.5 character silence between RTU frames in seconds.
+
+    A character is a start bit, 8 data bits, the parity bit and the stop bits.
+    Above 19200 baud Modbus fixes the silence at 1.75 ms.
+    """
+    if baudrate > 19200:
+        return 0.00175
+    bits = 1 + 8 + (0 if parity == "N" else 1) + stopbits
+    return 3.5 * bits / baudrate
 
 
 def _pdu_read(function: int, address: int, count: int) -> bytes:
@@ -193,19 +221,23 @@ class ModbusClient:
         """Return True while a connection is open."""
         return self._writer is not None and not self._writer.is_closing()
 
+    @property
+    def endpoint(self) -> str:
+        """Return where the client connects to, for messages."""
+        return f"{self.host}:{self.port}"
+
+    async def _open(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        return await asyncio.open_connection(self.host, self.port)
+
     async def connect(self) -> None:
         """Open the connection if it is not open."""
         if self.connected:
             return
         try:
-            self._reader, self._writer = await asyncio.wait_for(
-                asyncio.open_connection(self.host, self.port), self.timeout
-            )
-        except (OSError, TimeoutError) as err:
+            self._reader, self._writer = await asyncio.wait_for(self._open(), self.timeout)
+        except (OSError, TimeoutError, serialx.SerialException) as err:
             self._reader = self._writer = None
-            raise ModbusConnectionError(
-                f"cannot connect to {self.host}:{self.port}: {err}"
-            ) from err
+            raise ModbusConnectionError(f"cannot connect to {self.endpoint}: {err}") from err
         self.stats.reconnects += 1
 
     async def close(self) -> None:
@@ -290,7 +322,7 @@ class ModbusClient:
         try:
             self._writer.write(frame)
             await self._writer.drain()
-        except OSError as err:
+        except (OSError, serialx.SerialException) as err:
             raise ModbusConnectionError(f"send failed: {err}") from err
 
     async def _recv_exactly(self, size: int, deadline: float) -> bytes:
@@ -304,7 +336,7 @@ class ModbusClient:
             raise ModbusTimeoutError("no answer in time") from err
         except asyncio.IncompleteReadError as err:
             raise ModbusConnectionError("connection closed by the device") from err
-        except OSError as err:
+        except (OSError, serialx.SerialException) as err:
             raise ModbusConnectionError(f"receive failed: {err}") from err
 
     async def _tcp_exchange(self, pdu: bytes) -> list[int] | None:
@@ -358,3 +390,51 @@ class ModbusClient:
         if crc16(body[:-2]) != struct.unpack("<H", body[-2:])[0]:
             raise ModbusFrameError("CRC mismatch")
         return check_answer_pdu(pdu, body[1:-2])
+
+
+class SerialModbusClient(ModbusClient):
+    """Modbus RTU on a local serial port (a USB RS485 adapter).
+
+    The port stays open between requests. It is opened with serialx, whose
+    asyncio transport reads and writes without blocking the event loop.
+    """
+
+    def __init__(
+        self,
+        device: str,
+        baudrate: int = DEFAULT_BAUDRATE,
+        parity: str = "N",
+        stopbits: int = 1,
+        unit: int = 1,
+        timeout: float = 3.0,
+        retries: int = 1,
+        request_gap: float = 0.05,
+    ) -> None:
+        """Initialize (the port is not opened here)."""
+        if parity not in PARITIES:
+            raise ValueError(f"unknown parity {parity}")
+        if stopbits not in STOPBITS:
+            raise ValueError(f"unsupported stop bits {stopbits}")
+        super().__init__(
+            device, 0, unit=unit, framing=FRAMING_RTU_OVER_TCP, timeout=timeout,
+            retries=retries,
+            request_gap=max(request_gap, rtu_silence(baudrate, parity, stopbits)),
+        )
+        self.framing = FRAMING_RTU_SERIAL
+        self.device = device
+        self.baudrate = baudrate
+        self.parity = parity
+        self.stopbits = stopbits
+
+    @property
+    def endpoint(self) -> str:
+        """Return the serial port and its settings, for messages."""
+        return f"{self.device} ({self.baudrate} 8{self.parity}{self.stopbits})"
+
+    async def _open(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        return await serialx.open_serial_connection(
+            url=self.device,
+            baudrate=self.baudrate,
+            parity=serialx.Parity(self.parity),
+            stopbits=serialx.StopBits(self.stopbits),
+        )

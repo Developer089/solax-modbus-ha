@@ -4,6 +4,14 @@
       "user": {
         "title": "Connect to a SolaX hybrid inverter",
         "description": "Readings are validated before they reach Home Assistant, so spikes, drops and garbage frames do not end up in the statistics. Only one Modbus client should talk to the inverter at a time.",
+        "menu_options": {
+          "network": "Network: Pocket WiFi/LAN dongle or RS485-to-Ethernet converter",
+          "usb": "USB RS485 adapter connected to this Home Assistant"
+        }
+      },
+      "network": {
+        "title": "Network connection",
+        "description": "Readings are validated before they reach Home Assistant, so spikes, drops and garbage frames do not end up in the statistics. Only one Modbus client should talk to the inverter at a time.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -21,7 +29,36 @@
           "phases": "Used only when a generation is chosen manually."
         }
       },
+      "usb": {
+        "title": "USB RS485 adapter",
+        "description": "The adapter's A and B go to the inverter's RS485 (the COM port, pins as in the inverter manual: A to A, B to B; if the inverter does not answer, swap A and B). Only one Modbus master may be on the RS485 line: unplug a Modbus meter connection or a second adapter that also polls.",
+        "data": {
+          "device": "Serial port",
+          "baudrate": "Baud rate",
+          "parity": "Parity",
+          "stopbits": "Stop bits",
+          "unit": "Modbus unit ID",
+          "generation": "Inverter generation",
+          "phases": "Phases"
+        },
+        "data_description": {
+          "device": "Choose the adapter; a /dev/serial/by-id/… path stays the same after a restart. You can also type a path.",
+          "baudrate": "19200 for Gen4 and newer, 9600 for Gen2/Gen3 (check the inverter's RS485 settings).",
+          "parity": "SolaX uses none (8N1).",
+          "stopbits": "SolaX uses 1.",
+          "unit": "Modbus address of the inverter (1 unless changed on the inverter).",
+          "generation": "Leave on auto-detect; the model is recognised from the serial number.",
+          "phases": "Used only when a generation is chosen manually."
+        }
+      },
       "reconfigure": {
+        "title": "Change the connection",
+        "menu_options": {
+          "reconfigure_network": "Network: dongle or RS485-to-Ethernet converter",
+          "reconfigure_usb": "USB RS485 adapter"
+        }
+      },
+      "reconfigure_network": {
         "title": "Change the connection",
         "data": {
           "host": "Host",
@@ -35,6 +72,28 @@
           "host": "IP address or hostname of the Pocket WiFi/LAN dongle or of the RS485-to-Ethernet converter.",
           "port": "Usually 502.",
           "framing": "Modbus TCP for the dongle; RTU over TCP for a transparent RS485 converter.",
+          "unit": "Modbus address of the inverter (1 unless changed on the inverter).",
+          "generation": "Leave on auto-detect; the model is recognised from the serial number.",
+          "phases": "Used only when a generation is chosen manually."
+        }
+      },
+      "reconfigure_usb": {
+        "title": "Change the connection",
+        "description": "The adapter's A and B go to the inverter's RS485 (the COM port, pins as in the inverter manual: A to A, B to B; if the inverter does not answer, swap A and B). Only one Modbus master may be on the RS485 line: unplug a Modbus meter connection or a second adapter that also polls.",
+        "data": {
+          "device": "Serial port",
+          "baudrate": "Baud rate",
+          "parity": "Parity",
+          "stopbits": "Stop bits",
+          "unit": "Modbus unit ID",
+          "generation": "Inverter generation",
+          "phases": "Phases"
+        },
+        "data_description": {
+          "device": "Choose the adapter; a /dev/serial/by-id/… path stays the same after a restart. You can also type a path.",
+          "baudrate": "19200 for Gen4 and newer, 9600 for Gen2/Gen3 (check the inverter's RS485 settings).",
+          "parity": "SolaX uses none (8N1).",
+          "stopbits": "SolaX uses 1.",
           "unit": "Modbus address of the inverter (1 unless changed on the inverter).",
           "generation": "Leave on auto-detect; the model is recognised from the serial number.",
           "phases": "Used only when a generation is chosen manually."
@@ -54,7 +113,7 @@
       }
     },
     "error": {
-      "cannot_connect": "Cannot connect to the inverter. Check the host, port, framing and unit ID, and that no other Modbus client is connected.",
+      "cannot_connect": "Cannot connect to the inverter. Check the host, port, framing and unit ID (USB: the serial port, baud rate, the A/B wires, and that no other Modbus master is on the line), and that no other Modbus client is connected.",
       "unsupported_model": "The inverter answered, but its serial number belongs to a model this integration does not support (PV-only inverters use another register map). Choose the generation manually only if you are sure.",
       "unknown": "Unexpected error.",
       "legacy_entry_loaded": "Disable the SolaX Modbus entry first; it still talks to the inverter."
@@ -106,6 +165,13 @@
       "options": {
         "tcp": "Modbus TCP",
         "rtu_over_tcp": "RTU over TCP (transparent converter)"
+      }
+    },
+    "parity": {
+      "options": {
+        "none": "None",
+        "even": "Even",
+        "odd": "Odd"
       }
     },
     "generation": {

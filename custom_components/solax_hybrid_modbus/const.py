@@ -21,7 +21,11 @@ CONTROL_PLATFORMS: Final = [
 
 MANUFACTURER: Final = "SolaX Power"
 
-CONF_FRAMING: Final = "framing"  # "tcp" | "rtu_over_tcp"
+CONF_FRAMING: Final = "framing"  # "tcp" | "rtu_over_tcp" | "rtu_serial"
+CONF_DEVICE: Final = "device"  # serial port path (USB RS485 adapter)
+CONF_BAUDRATE: Final = "baudrate"
+CONF_PARITY: Final = "parity"  # "N" | "E" | "O"
+CONF_STOPBITS: Final = "stopbits"  # 1 | 2
 CONF_UNIT: Final = "unit"  # Modbus unit (slave) id
 CONF_GENERATION: Final = "generation"  # "auto" | "g2".."g6"
 CONF_PHASES: Final = "phases"  # "x1" | "x3" (only with a forced generation)
@@ -47,6 +51,8 @@ PHASE_CHOICES: Final = ("x1", "x3")
 DEFAULT_PORT: Final = 502
 DEFAULT_UNIT: Final = 1
 DEFAULT_FRAMING: Final = "tcp"
+DEFAULT_PARITY: Final = "N"
+DEFAULT_STOPBITS: Final = 1
 STRICTNESS_LEVELS: Final = ("relaxed", "normal", "strict")
 
 DEFAULT_SCAN_INTERVAL: Final = 10
