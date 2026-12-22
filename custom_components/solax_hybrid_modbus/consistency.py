@@ -154,12 +154,12 @@ def frame_checks(
         ("inverter_power_l2", "inverter_voltage_l2", "inverter_current_l2", "ac2"),
         ("inverter_power_l3", "inverter_voltage_l3", "inverter_current_l3", "ac3"),
     )
-    three_phase = have("inverter_voltage_l1")
-    phase_rated = rated_power_w / 3 if three_phase else rated_power_w
-    idle_va = max(CURRENT_ABS_TOL_VA, IDLE_CURRENT_RATED_SHARE * phase_rated)
     for p, v, i, name in ac_phases:
         if not have(p, v, i):
             continue
+        # A missing or rejected L1 voltage cannot turn L2/L3 into an X1.
+        phase_rated = rated_power_w if name == "ac" else rated_power_w / 3
+        idle_va = max(CURRENT_ABS_TOL_VA, IDLE_CURRENT_RATED_SHARE * phase_rated)
         apparent = abs(values[v] * values[i])
         actual = abs(values[p])
         run(

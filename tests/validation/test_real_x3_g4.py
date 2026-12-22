@@ -75,6 +75,13 @@ def test_idle_phase_currents_pass_every_cross_check() -> None:
         assert report.failures == [], (row, report.failures)
 
 
+def test_missing_l1_does_not_triple_the_idle_allowance_on_l2() -> None:
+    values = poll(ROWS[0])
+    del values["inverter_voltage_l1"]
+    values["inverter_current_l2"] = 6.0
+    assert "ac2_current" in {f.check for f in frame_checks(values, 10_000).failures}
+
+
 def test_the_old_current_limit_rejected_these_readings() -> None:
     """Documents the false rejections of 0.1.2 (V x I <= 1.7 |P| + 300 VA)."""
     failing = 0
