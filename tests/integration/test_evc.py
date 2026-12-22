@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from unittest.mock import patch
 
 import pytest
 from aiohttp import web
@@ -159,6 +160,32 @@ async def refresh(hass, runtime):
     runtime._next_poll = 0  # no 10 s pacing of the dongle in tests
     await runtime.async_refresh()
     await hass.async_block_till_done()
+
+
+async def test_live_charger_saves_and_reloads_energy(hass, dongle, freezer, hass_storage):
+    from .conftest import poll
+
+    entry = (await submit(hass, dongle))["result"]
+    runtime = entry.runtime_data
+    sample = runtime.charger.decode(dongle.data)
+    with patch.object(runtime, "_live", return_value=sample):
+        await poll(hass, freezer, times=8)
+    saved = hass_storage[runtime._store.key]["data"]["validator"]
+    assert saved["keys"]["evc_energy_total"]["value"] == 2054.1
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.runtime_data.data["evc_energy_total"] == 2054.1
+
+
+async def test_legacy_charger_baseline_is_kept_on_upgrade(hass, dongle):
+    entry = (await submit(hass, dongle))["result"]
+    runtime = entry.runtime_data
+    await hass.config_entries.async_unload(entry.entry_id)
+    await runtime._store.async_save(
+        {"evc_energy_total": 2054.1, "time": runtime.last_success.timestamp()}
+    )
+    dongle.data[14] = 40000
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.runtime_data.data["evc_energy_total"] == 2054.1
 
 
 def entity(hass, entry, domain, key):

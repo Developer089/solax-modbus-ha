@@ -22,6 +22,15 @@ from ..sim.solax_sim import SolaxSimulator
 from .conftest import NOON, FakeClient, entry_data, poll
 
 
+async def test_frequent_polls_do_not_postpone_saving_forever(hass, ready, freezer, hass_storage):
+    coordinator = ready.runtime_data.coordinator
+    await poll(hass, freezer, times=5)
+    saved = hass_storage[coordinator._store.key]["data"]
+    assert saved["keys"]["total_yield"]["value"] is not None
+    await poll(hass, freezer, times=8)
+    assert hass_storage[coordinator._store.key]["data"]["saved_at"] > saved["saved_at"]
+
+
 async def test_setup_creates_device_and_sensors(
     hass: HomeAssistant, setup_integration: MockConfigEntry, sim: SolaxSimulator
 ) -> None:

@@ -126,6 +126,7 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}"
         )
+        self._save_pending = False
 
     async def async_load_state(self) -> None:
         """Load the persisted validator state. Call before the first refresh."""
@@ -177,8 +178,16 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.hass, self.config_entry, self.validator.stats, self.rated_power_source,
             now, recent_rejections=recent,
         )
-        self._store.async_delay_save(self.validator.snapshot, STORE_SAVE_DELAY)
+        # Repeated async_delay_save calls postpone the write indefinitely
+        # when the polling interval is shorter than STORE_SAVE_DELAY.
+        if not self._save_pending:
+            self._save_pending = True
+            self._store.async_delay_save(self._snapshot, STORE_SAVE_DELAY)
         return result.values
+
+    def _snapshot(self) -> dict[str, Any]:
+        self._save_pending = False
+        return self.validator.snapshot()
 
     async def _async_validate(self, raw: dict[str, Any], now: datetime) -> ValidationResult:
         """Validate a poll; read the inverter once more if it looks corrupted."""
@@ -198,7 +207,7 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_save_state(self) -> None:
         """Save the validator state immediately."""
-        await self._store.async_save(self.validator.snapshot())
+        await self._store.async_save(self._snapshot())
 
     async def async_shutdown(self) -> None:
         """Save the validator state, then shut the coordinator down."""

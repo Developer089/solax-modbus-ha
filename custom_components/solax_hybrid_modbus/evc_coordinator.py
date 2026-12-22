@@ -78,6 +78,7 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._lock = asyncio.Lock()
         self._writes: dict[str, deque[float]] = {MODE: deque(), CURRENT: deque()}
         self._store = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}")
+        self._save_pending = False
         self._stored: dict[str, Any] = {}
         # The shared validation layer (validation.py, consistency.py), built
         # once the charger and its rated power are known.
@@ -151,7 +152,9 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             now = dt_util.utcnow()
             validator = self._validator(now)
             result = validator.process(values, now)
-            self._store.async_delay_save(self._snapshot, STORE_SAVE_DELAY)
+            if not self._save_pending:
+                self._save_pending = True
+                self._store.async_delay_save(self._snapshot, STORE_SAVE_DELAY)
             if result.quarantined:
                 # A corrupted sample: nothing of it is published and the
                 # heartbeat does not advance.
@@ -174,6 +177,7 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _snapshot(self) -> dict[str, Any]:
         assert self.validator is not None
+        self._save_pending = False
         return {"validator": self.validator.snapshot()}
 
     def _check_enabled(self) -> None:
