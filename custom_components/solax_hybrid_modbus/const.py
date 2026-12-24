@@ -20,8 +20,18 @@ CONTROL_PLATFORMS: Final = [
 ]
 
 MANUFACTURER: Final = "SolaX Power"
+CONF_DEVICE_TYPE: Final = "device_type"
+EV_CHARGER: Final = "ev_charger"
+EVC_SAMPLES: Final = f"{DOMAIN}.evc_samples"
+# Transport counters per entry since the start of Home Assistant; they outlive a
+# failed setup, so diagnostics can show them while the entry is not loaded.
+TRANSPORT_STATS: Final = f"{DOMAIN}.transport_stats"
 
-CONF_FRAMING: Final = "framing"  # "tcp" | "rtu_over_tcp"
+CONF_FRAMING: Final = "framing"  # "tcp" | "rtu_over_tcp" | "rtu_serial"
+CONF_DEVICE: Final = "device"  # serial port path (USB RS485 adapter)
+CONF_BAUDRATE: Final = "baudrate"
+CONF_PARITY: Final = "parity"  # "N" | "E" | "O"
+CONF_STOPBITS: Final = "stopbits"  # 1 | 2
 CONF_UNIT: Final = "unit"  # Modbus unit (slave) id
 CONF_GENERATION: Final = "generation"  # "auto" | "g2".."g6"
 CONF_PHASES: Final = "phases"  # "x1" | "x3" (only with a forced generation)
@@ -47,11 +57,17 @@ PHASE_CHOICES: Final = ("x1", "x3")
 DEFAULT_PORT: Final = 502
 DEFAULT_UNIT: Final = 1
 DEFAULT_FRAMING: Final = "tcp"
+DEFAULT_PARITY: Final = "N"
+DEFAULT_STOPBITS: Final = 1
 STRICTNESS_LEVELS: Final = ("relaxed", "normal", "strict")
 
 DEFAULT_SCAN_INTERVAL: Final = 10
 MIN_SCAN_INTERVAL: Final = 5
 MAX_SCAN_INTERVAL: Final = 300
+# After this many failed polls in a row the polling interval doubles with every
+# further failure, up to MAX_BACKOFF_INTERVAL seconds. A success restores it.
+BACKOFF_AFTER_FAILURES: Final = 3
+MAX_BACKOFF_INTERVAL: Final = 60
 DEFAULT_TIMEOUT: Final = 3
 MIN_TIMEOUT: Final = 1
 MAX_TIMEOUT: Final = 10

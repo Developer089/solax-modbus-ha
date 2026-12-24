@@ -35,7 +35,8 @@
       "battery_charge_upper_soc": { "default": "mdi:battery-high" },
       "battery_minimum_capacity": { "default": "mdi:battery-low" },
       "remote_control_target_power": { "default": "mdi:remote" },
-      "remote_control_duration": { "default": "mdi:timer-outline" }
+      "remote_control_duration": { "default": "mdi:timer-outline" },
+      "remote_control_lease": { "default": "mdi:timer-sand" }
     },
     "switch": {
       "selfuse_night_charge_enable": { "default": "mdi:weather-night" },

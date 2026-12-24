@@ -9,23 +9,27 @@ from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 
-from .config_flow import async_identify
+from .config_flow import async_identify, build_charger
 from .const import (
     CONF_CONTROLS_ENABLED,
+    CONF_DEVICE_TYPE,
     CONTROL_PLATFORMS,
     DEFAULT_CONTROLS_ENABLED,
     DOMAIN,
+    EV_CHARGER,
     KEY_LAST_SUCCESSFUL_POLL,
     KEY_REJECTED_READINGS,
     MANUFACTURER,
     PLATFORMS,
     STORAGE_KEY,
     STORAGE_VERSION,
+    TRANSPORT_STATS,
 )
 from .controls import SolaxControls
 from .coordinator import SolaxConfigEntry, SolaxCoordinator, SolaxRuntimeData
+from .evc_coordinator import ChargerCoordinator
 from .legacy import async_give_back, async_take_over
-from .modbus import ModbusError
+from .modbus import ModbusError, TransportStats
 from .models import UnsupportedModelError
 from .repairs import async_delete_entry_issues
 
@@ -62,8 +66,19 @@ def provided_keys(coordinator: SolaxCoordinator, controls: SolaxControls | None)
 
 async def async_setup_entry(hass: HomeAssistant, entry: SolaxConfigEntry) -> bool:
     """Set up SolaX Hybrid Modbus from a config entry."""
+    if entry.data.get(CONF_DEVICE_TYPE) == EV_CHARGER:
+        charger = ChargerCoordinator(hass, entry, build_charger(hass, entry.data, entry.options))
+        entry.runtime_data = charger
+        try:
+            await charger.async_config_entry_first_refresh()
+        except BaseException:
+            await charger.client.close()
+            raise
+        await hass.config_entries.async_forward_entry_setups(entry, charger.platforms)
+        return True
+    stats = hass.data.setdefault(TRANSPORT_STATS, {}).setdefault(entry.entry_id, TransportStats())
     try:
-        inverter = await async_identify(dict(entry.data), dict(entry.options))
+        inverter = await async_identify(dict(entry.data), dict(entry.options), stats)
     except UnsupportedModelError as err:
         raise ConfigEntryError(f"Unsupported inverter: {err}") from err
     except (ModbusError, OSError, TimeoutError) as err:
@@ -117,6 +132,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: SolaxConfigEntry) -> bo
     """Unload a config entry."""
     runtime = entry.runtime_data
     unload_ok = await hass.config_entries.async_unload_platforms(entry, runtime.platforms)
+    if isinstance(runtime, ChargerCoordinator):
+        if unload_ok:
+            await runtime.async_shutdown()
+        return unload_ok
     if unload_ok:
         if runtime.controls is not None:
             await runtime.controls.async_stop()
@@ -128,5 +147,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: SolaxConfigEntry) -> bo
 async def async_remove_entry(hass: HomeAssistant, entry: SolaxConfigEntry) -> None:
     """Give taken-over entities back; remove the validator state and issues."""
     async_give_back(hass, entry)
+    hass.data.get(TRANSPORT_STATS, {}).pop(entry.entry_id, None)
     await Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}").async_remove()
     async_delete_entry_issues(hass, entry.entry_id)

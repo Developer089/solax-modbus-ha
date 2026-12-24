@@ -39,7 +39,10 @@ MODE_POWER: Final = "power_control"  # inverter AC power, + = output (export sid
 MODE_BATTERY: Final = "battery_control"  # battery power, + = charge
 MODE_GRID: Final = "grid_control"  # grid power, + = import
 MODE_SELF_USE: Final = "self_use"  # grid power held at 0 W
-REMOTE_MODES: Final = (MODE_DISABLED, MODE_POWER, MODE_BATTERY, MODE_GRID, MODE_SELF_USE)
+MODE_HOLD: Final = "battery_hold"  # battery never discharges, charges from PV surplus only
+MODE_DISCHARGE: Final = "battery_discharge"  # battery power, + = discharge
+REMOTE_MODES: Final = (MODE_DISABLED, MODE_POWER, MODE_BATTERY, MODE_GRID, MODE_SELF_USE,
+                       MODE_HOLD, MODE_DISCHARGE)
 
 DEFAULT_DURATION_S: Final = 60
 MIN_DURATION_S: Final = 20
@@ -47,6 +50,10 @@ MAX_DURATION_S: Final = 3600
 # Inputs older than this stop a mode that needs them (it falls back after
 # ``duration`` anyway). The last command is repeated until then.
 INPUT_GRACE_S: Final = 60
+# Lease: a controller that selects a mode renews it by calling any remote-control
+# service again (the same value too) within ``lease`` seconds; otherwise the
+# mode ends (0 = no lease, the mode lasts until it is changed).
+MAX_LEASE_S: Final = 7200
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +115,17 @@ def compute_active_power(
         result = target_w - need("house_load")
     elif mode == MODE_SELF_USE:
         result = -need("house_load")
+    elif mode == MODE_DISCHARGE:
+        # The same as battery power with the sign turned: a controller that
+        # can only send positive powers asks for a discharge with it.
+        pv = need("pv_power_total") if has_pv else 0.0
+        result = -target_w - pv
+    elif mode == MODE_HOLD:
+        # Battery power = PV + AC power into the inverter. The battery takes
+        # only the PV surplus over the house load and never discharges.
+        pv = need("pv_power_total") if has_pv else 0.0
+        battery = max(0.0, pv - need("house_load")) if has_pv else 0.0
+        result = battery - pv
     else:
         raise ValueError(mode)
     return int(round(max(-limit_w, min(limit_w, result))))
@@ -115,4 +133,4 @@ def compute_active_power(
 
 def mode_needs_inputs(mode: str) -> bool:
     """Return True if the target of a mode follows measured values."""
-    return mode in (MODE_BATTERY, MODE_GRID, MODE_SELF_USE)
+    return mode in (MODE_BATTERY, MODE_GRID, MODE_SELF_USE, MODE_HOLD, MODE_DISCHARGE)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryDisabler, ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
@@ -35,9 +37,20 @@ USER_INPUT = {
 }
 
 
-async def test_user_flow_creates_entry(hass: HomeAssistant, sim: SolaxSimulator) -> None:
+async def _start(hass: HomeAssistant, connection: str = "network") -> dict[str, Any]:
+    """Start a user flow and choose the connection type in the menu."""
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["network", "usb", "ev_charger"]
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": connection}
+    )
+
+
+async def test_user_flow_creates_entry(hass: HomeAssistant, sim: SolaxSimulator) -> None:
+    result = await _start(hass)
     assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "network"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"].startswith("SolaX X3-Hybrid")
@@ -48,7 +61,7 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, sim: SolaxSimulator)
 
 async def test_user_flow_cannot_connect(hass: HomeAssistant, sim: SolaxSimulator) -> None:
     FakeClient.offline = True
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "cannot_connect"}
@@ -58,7 +71,7 @@ async def test_user_flow_unsupported_model(hass: HomeAssistant, sim: SolaxSimula
     text = b"XB3A10A1234567"
     for i in range(7):
         sim.holding[i] = (text[2 * i] << 8) | text[2 * i + 1]
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
     assert result["errors"] == {"base": "unsupported_model"}
 
@@ -67,7 +80,7 @@ async def test_already_configured(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry, sim: SolaxSimulator
 ) -> None:
     mock_config_entry.add_to_hass(hass)
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
@@ -79,7 +92,7 @@ async def test_take_over_step_is_offered(hass: HomeAssistant, sim: SolaxSimulato
         disabled_by=ConfigEntryDisabler.USER,
     )
     community.add_to_hass(hass)
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
     assert result["step_id"] == "legacy"
     result = await hass.config_entries.flow.async_configure(
@@ -99,7 +112,7 @@ async def test_take_over_needs_the_community_entry_disabled(
         state=ConfigEntryState.LOADED,
     )
     community.add_to_hass(hass)
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"take_over": community.entry_id, CONF_CONTROLS_ENABLED: False}
@@ -116,6 +129,10 @@ async def test_reconfigure(
     hass: HomeAssistant, setup_integration: MockConfigEntry, sim: SolaxSimulator
 ) -> None:
     result = await setup_integration.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "reconfigure_network"}
+    )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, CONF_HOST: "192.0.2.11"}
     )

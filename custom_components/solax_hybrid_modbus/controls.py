@@ -87,6 +87,8 @@ class SolaxControls:
         self.remote_last_sent: float = 0.0
         self.remote_inputs_ok_at: float = 0.0
         self.remote_error: str | None = None
+        self.remote_lease_s: int = 0
+        self.remote_renewed_at: float = time.monotonic()
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -277,9 +279,18 @@ class SolaxControls:
 
     async def async_set_remote(
         self, mode: str | None = None, target_w: float | None = None,
-        duration_s: int | None = None,
+        duration_s: int | None = None, lease_s: int | None = None,
     ) -> None:
-        """Change the remote-control parameters and apply them at once."""
+        """Change the remote-control parameters and apply them at once.
+
+        Every call renews the lease, also with unchanged values.
+        """
+        self.remote_renewed_at = time.monotonic()
+        if lease_s is not None:
+            self.remote_lease_s = int(lease_s)
+            if mode is None and target_w is None and duration_s is None:
+                self._notify()
+                return  # a renewal: nothing to write
         if mode is not None:
             self.remote_mode = mode
         if target_w is not None:
@@ -320,11 +331,30 @@ class SolaxControls:
 
     def _refresh_due(self) -> bool:
         elapsed = time.monotonic() - self.remote_last_sent
-        interval = min(self.remote_duration_s / 2, self.coordinator.update_interval.total_seconds()
-                       if self.coordinator.update_interval else 10)
+        interval = min(self.remote_duration_s / 2, self.coordinator.poll_interval.total_seconds())
         return elapsed >= max(interval, 4)
 
+    def lease_expired(self) -> bool:
+        """Return True if a leased mode was not renewed in time."""
+        return (
+            self.remote_lease_s > 0
+            and time.monotonic() - self.remote_renewed_at > self.remote_lease_s
+        )
+
     async def _async_remote_keepalive(self) -> None:
+        if self.lease_expired():
+            _LOGGER.warning(
+                "Remote control %s ended: not renewed within its lease of %d s",
+                self.remote_mode, self.remote_lease_s,
+            )
+            self.remote_mode = MODE_DISABLED
+            self.remote_error = "lease expired"
+            try:
+                await self._send_remote(DISABLE, verify=False)
+            except HomeAssistantError as err:
+                _LOGGER.debug("Could not disable remote control: %s", err)
+            self._notify()
+            return
         if not self._refresh_due():
             return
         command: RemoteCommand | None
@@ -382,6 +412,7 @@ class SolaxControls:
                 "mode": self.remote_mode,
                 "target_w": self.remote_target_w,
                 "duration_s": self.remote_duration_s,
+                "lease_s": self.remote_lease_s,
                 "last_command": self.remote_last_command.registers()
                 if self.remote_last_command else None,
                 "error": self.remote_error,

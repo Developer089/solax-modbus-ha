@@ -53,6 +53,7 @@ class FakeClient:
     def __init__(self, host: str, port: int, unit: int = 1, framing: str = "tcp",
                  timeout: float = 3.0, retries: int = 1, request_gap: float = 0.05) -> None:
         self.host, self.port, self.unit, self.framing = host, port, unit, framing
+        self.retries = retries
         self.stats = TransportStats()
         self.closed = False
         FakeClient.instances.append(self)
@@ -93,6 +94,17 @@ class FakeClient:
             raise ModbusExceptionResponse(16, code)
 
 
+class FakeSerialClient(FakeClient):
+    """In-memory replacement of ``SerialModbusClient`` (a USB RS485 adapter)."""
+
+    def __init__(self, device: str, baudrate: int = 19200, parity: str = "N",
+                 stopbits: int = 1, unit: int = 1, timeout: float = 3.0, retries: int = 1,
+                 request_gap: float = 0.05) -> None:
+        super().__init__(device, 0, unit, "rtu_serial", timeout, retries, request_gap)
+        self.device, self.baudrate, self.parity, self.stopbits = device, baudrate, parity, stopbits
+        self.request_gap = request_gap
+
+
 @pytest.fixture
 def sim() -> Generator[SolaxSimulator]:
     """A simulated G4 X3 hybrid at noon, served by the fake client."""
@@ -101,7 +113,13 @@ def sim() -> Generator[SolaxSimulator]:
     FakeClient.sim = simulator
     FakeClient.offline = False
     FakeClient.instances = []
-    with patch("custom_components.solax_hybrid_modbus.config_flow.ModbusClient", FakeClient):
+    with (
+        patch("custom_components.solax_hybrid_modbus.config_flow.ModbusClient", FakeClient),
+        patch(
+            "custom_components.solax_hybrid_modbus.config_flow.SerialModbusClient",
+            FakeSerialClient,
+        ),
+    ):
         yield simulator
     FakeClient.sim = None
 

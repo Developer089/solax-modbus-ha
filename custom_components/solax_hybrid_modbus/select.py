@@ -12,6 +12,9 @@ from .coordinator import SolaxConfigEntry, SolaxCoordinator
 from .remote import REMOTE_MODES
 from .settings import LOCK_STATES, SELECT, Setting
 
+from .evc_coordinator import ChargerCoordinator
+from .evc_entity import ChargerMode
+
 PARALLEL_UPDATES = 1
 
 KEY_LOCK: str = "lock_state"
@@ -25,6 +28,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the select entities."""
+    if isinstance(entry.runtime_data, ChargerCoordinator):
+        async_add_entities([ChargerMode(entry.runtime_data)])
+        return
     runtime = entry.runtime_data
     controls = runtime.controls
     if controls is None:

@@ -18,6 +18,7 @@ from . import repairs
 from .catalog import CLASS_OVERRIDES, FieldInfo, build_field_infos
 from .registers import derived_sources
 from .const import (
+    BACKOFF_AFTER_FAILURES,
     CONF_FILTER_ENABLED,
     CONF_GRACE_PERIOD,
     CONF_GRID_MAX_POWER,
@@ -34,13 +35,22 @@ from .const import (
     DEFAULT_STRICTNESS,
     DOMAIN,
     MANY_REJECTIONS_WINDOW,
+    MAX_BACKOFF_INTERVAL,
     STORAGE_KEY,
     STORAGE_VERSION,
     STORE_SAVE_DELAY,
 )
 from .inverter import SolaxInverter
 from .modbus import ModbusError
-from .validation import DataValidator, SensorInfo, Strictness, ValidationConfig, resolve_rated_power
+from .second_read import SecondReader
+from .validation import (
+    DataValidator,
+    SensorInfo,
+    Strictness,
+    ValidationConfig,
+    ValidationResult,
+    resolve_rated_power,
+)
 
 if TYPE_CHECKING:
     from .controls import SolaxControls
@@ -93,6 +103,10 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 seconds=int(options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
             ),
         )
+        assert self.update_interval is not None
+        # The configured interval; update_interval grows during an outage.
+        self.poll_interval: timedelta = self.update_interval
+        self.failed_polls = 0
         self.inverter = inverter
         rated_kw = float(options.get(CONF_RATED_POWER, DEFAULT_RATED_POWER) or 0)
         self.rated_power_w, self.rated_power_source = resolve_rated_power(
@@ -110,10 +124,15 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.last_success: datetime | None = None
         self.last_raw: dict[str, Any] | None = None
+        # The last poll the validator discarded, or whose first read a second
+        # read replaced (diagnostics; register values only, no serial number).
+        self.last_rejected_poll: dict[str, Any] | None = None
+        self.second_reader = SecondReader()
         self._rejection_times: deque[datetime] = deque()
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{STORAGE_KEY}.{entry.entry_id}"
         )
+        self._save_pending = False
 
     async def async_load_state(self) -> None:
         """Load the persisted validator state. Call before the first refresh."""
@@ -137,6 +156,18 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._rejection_times.popleft()
         return len(self._rejection_times)
 
+    def _poll_failed(self) -> None:
+        """Poll less often while the device does not answer."""
+        self.failed_polls += 1
+        doublings = min(self.failed_polls - BACKOFF_AFTER_FAILURES, 10)
+        if doublings > 0:
+            limit = max(self.poll_interval, timedelta(seconds=MAX_BACKOFF_INTERVAL))
+            self.update_interval = min(self.poll_interval * 2**doublings, limit)
+
+    def _poll_succeeded(self) -> None:
+        self.failed_polls = 0
+        self.update_interval = self.poll_interval
+
     async def _async_update_data(self) -> dict[str, Any]:
         """Read, validate and return the inverter data."""
         now = dt_util.utcnow()
@@ -149,13 +180,15 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:  # noqa: BLE001 - every read failure is a comm failure
             _LOGGER.debug("Reading %s failed: %s", self.config_entry.title, err,
                           exc_info=not isinstance(err, (ModbusError, OSError, TimeoutError)))
+            self._poll_failed()
             self.validator.on_comm_failure(now)
             if self.validator.any_available(now):
                 return self.validator.current_values()
             raise UpdateFailed(f"Error reading inverter data: {err}") from err
 
+        self._poll_succeeded()
         self.last_raw = dict(raw)
-        result = self.validator.process(raw, now)
+        result = await self._async_validate(raw, now)
         self.last_success = now
         for rejection in result.rejections:
             _LOGGER.debug("Rejected %s: raw=%r kept=%r reason=%s %s", rejection.key,
@@ -165,8 +198,28 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.hass, self.config_entry, self.validator.stats, self.rated_power_source,
             now, recent_rejections=recent,
         )
-        self._store.async_delay_save(self.validator.snapshot, STORE_SAVE_DELAY)
+        # Repeated async_delay_save calls postpone the write indefinitely
+        # when the polling interval is shorter than STORE_SAVE_DELAY.
+        if not self._save_pending:
+            self._save_pending = True
+            self._store.async_delay_save(self._snapshot, STORE_SAVE_DELAY)
         return result.values
+
+    def _snapshot(self) -> dict[str, Any]:
+        self._save_pending = False
+        return self.validator.snapshot()
+
+    async def _async_validate(self, raw: dict[str, Any], now: datetime) -> ValidationResult:
+        """Validate a poll; read the inverter once more if it looks corrupted."""
+
+        async def read_again() -> tuple[dict[str, Any], datetime]:
+            return await self.inverter.read_runtime_data(reread=True), dt_util.utcnow()
+
+        outcome = await self.second_reader.validate(self.validator, raw, now, read_again)
+        self.last_raw = dict(outcome.raw)
+        if outcome.rejected is not None:
+            self.last_rejected_poll = outcome.rejected
+        return outcome.result
 
     def is_value_available(self, key: str) -> bool:
         """Return True if the validator considers the value of key current."""
@@ -174,7 +227,7 @@ class SolaxCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_save_state(self) -> None:
         """Save the validator state immediately."""
-        await self._store.async_save(self.validator.snapshot())
+        await self._store.async_save(self._snapshot())
 
     async def async_shutdown(self) -> None:
         """Save the validator state, then shut the coordinator down."""

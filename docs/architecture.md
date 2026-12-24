@@ -6,7 +6,7 @@ SolaX Hybrid Modbus (domain `solax_hybrid_modbus`) reads SolaX hybrid and AC/Fit
 
 | Module | Home Assistant? | Responsibility |
 |---|---|---|
-| `modbus.py` | no | asyncio Modbus client: TCP (MBAP) and RTU over TCP (CRC16); one persistent connection, requests serialised by a lock, a short gap between requests; every answer checked for transaction ID, protocol ID, unit ID, function code and byte count; late answers with an older transaction ID skipped; on any transport error the connection is closed and the request repeated `retries` times; exception answers are raised (`ModbusExceptionResponse`) and never repeated. |
+| `modbus.py` | no | asyncio Modbus client: TCP (MBAP), RTU over TCP (CRC16) and RTU on a local serial port (`SerialModbusClient`, opened with serialx; at least 3.5 characters of silence between frames); one persistent connection, requests serialised by a lock, a short gap between requests; every answer checked for transaction ID, protocol ID, unit ID, function code and byte count; late answers with an older transaction ID skipped; on any transport error the connection is closed and the request repeated `retries` times (on a network the first retry is immediate, later ones wait 0.5, 1 and then 2 s); exception answers are raised (`ModbusExceptionResponse`) and never repeated. |
 | `models.py` | no | `InverterModel` (generation, phases, kind, MPPT count, name); detection from the serial-number prefix; PV-only lines refused. |
 | `registers.py` | no | Register map as `Field` records (table, address, type, scale, unit, kind, generations, phases, kinds, MPPT index, options). `fields_for(model)` selects one field per key; `plan_blocks` groups them into reads of at most 100 registers with gaps of at most 16; `decode_block`; `derive` computes PV total, house load, grid import/export and (G5/G6 X3) inverter power; `derived_sources` names their inputs. |
 | `inverter.py` | no | `SolaxInverter`: `identify()` (serial, firmware, rated power, machine type, temperature scale), `read_runtime_data()` (blocks; a block refused with exception 2/3 is read field by field, a field refused three times is no longer read), settings and remote-control I/O. |
@@ -44,6 +44,7 @@ Unique IDs: `<serial>-<key>`.
 - Lock: password 2014 (unlocked) or 6868 (advanced) to register 0x00, verified through input 0x54.
 - Clock: FC16 of six words to 0x00.
 - Remote control (G4+): mode, target power and duration live in Home Assistant. Selecting a mode writes the 13-register block at once and verifies input 0x100. The keepalive repeats the command every `min(duration / 2, poll interval)` (at least 4 s). Inputs are the validated, currently available values only. If a mode's inputs are missing, the last command is repeated for 60 s, then the mode is switched off and the inverter returns to its work mode. On unload the block is written with mode 0.
+- Lease (`remote_control_lease`, 0 = off): every call of a remote-control service (mode, target, duration, lease) renews it, also with an unchanged value; a lease renewal alone writes nothing. When a leased mode is not renewed in time, the keepalive writes mode 0 and the select shows `disabled` with the error `lease expired`. An external controller sets the lease, the target and the mode, and repeats the calls within the lease.
 
 | Mode | Active power target (+ = into the inverter) |
 |---|---|
@@ -51,6 +52,8 @@ Unique IDs: `<serial>-<key>`.
 | `battery_control` | target − PV power (target = battery charge, + charges) |
 | `grid_control` | target − house load (target = grid import, + imports) |
 | `self_use` | −house load (grid held at 0 W) |
+| `battery_discharge` | −target − PV (target = battery discharge, + discharges) |
+| `battery_hold` | max(0, PV − house load) − PV (the battery takes only the PV surplus and never discharges; AC-coupled models: 0) |
 
 The target is clamped to ±1.2 × rated power.
 
@@ -65,6 +68,7 @@ See [research.md §7](research.md#7-převzetí-z-komunitní-integrace). The comm
 | `tests/validation` | The validator rules (ported from GoodWe Modbus with SolaX keys). |
 | `tests/sim/solax_sim.py` | Physics simulator (PV, battery, house, grid, counters) encoded into the real registers of G2–G6, X1/X3; Modbus TCP/RTU server with fault injection; register corruption functions. |
 | `tests/sim/test_transport.py` | Identification and decoding of every generation over TCP and RTU; stale transaction IDs, dropped connections, timeouts, refused registers and writes, temperature scale, remote block expiry. |
+| `tests/sim/test_serial.py` | The serial client with serialx on a Linux pseudo-terminal: RTU frames and CRC, timeouts and retries, bad CRC, wrong unit or function, exception answers, stale bytes, no overlapping requests and the 3.5-character silence. |
 | `tests/sim/test_fuzz.py` | A whole simulated day per model: no valid reading rejected; one poll in 16 corrupted (shift, zeros, 0xFFFF, random words, bit flips, partial zeros, byte swap, stale and foreign blocks): no counter leak and no nonsense value published. |
 | `tests/integration` | Home Assistant: setup, sensors, outage and grace, corrupted frame, config/reconfigure/options flows, takeover and give-back, diagnostics redaction, controls (write only on change, rate limit, read-back, packed bytes, X3 scaling, lock, clock, remote keepalive and shutdown). |
 

@@ -13,6 +13,9 @@ from .controls import SolaxControls
 from .coordinator import SolaxConfigEntry
 from .settings import SWITCH
 
+from .evc_coordinator import ChargerCoordinator
+from .evc_entity import ChargerSwitch
+
 PARALLEL_UPDATES = 1
 
 
@@ -22,6 +25,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the switch entities."""
+    if isinstance(entry.runtime_data, ChargerCoordinator):
+        async_add_entities([ChargerSwitch(entry.runtime_data)])
+        return
     runtime = entry.runtime_data
     controls = runtime.controls
     if controls is None:

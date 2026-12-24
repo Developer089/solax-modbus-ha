@@ -44,6 +44,12 @@ def legacy_host(entry: ConfigEntry) -> str | None:
     return str(host) if host else None
 
 
+def legacy_serial_port(entry: ConfigEntry) -> str | None:
+    """Return the serial port of a community entry (interface "serial"), if any."""
+    port = entry.options.get("serial_port") or entry.data.get("serial_port")
+    return str(port) if port else None
+
+
 def legacy_unique_id(hub_name: str, key: str) -> str:
     """Return the community unique id of a key."""
     return f"{hub_name}_{key}"

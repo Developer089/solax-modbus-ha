@@ -2,7 +2,53 @@
   "config": {
     "step": {
       "user": {
-        "title": "Připojení k hybridnímu střídači SolaX",
+        "title": "Vyberte zařízení SolaX",
+        "menu_options": {
+          "network": "Střídač přes síť (dongle nebo převodník RS485 na Ethernet)",
+          "usb": "Střídač přes USB převodník RS485",
+          "ev_charger": "SolaX EV Charger (X1/X3-EVC, HAC)"
+        }
+      },
+      "ev_charger": {
+        "title": "SolaX EV Charger (EVC / HAC)",
+        "menu_options": {
+          "ev_http": "WiFi dongle (místní HTTP)",
+          "ev_tcp": "Modbus TCP",
+          "ev_usb": "USB RS485 (Modbus RTU)"
+        }
+      },
+      "ev_http": {
+        "title": "SolaX EV Charger (EVC / HAC)",
+        "description": "Použijte vlastní WiFi dongle wallboxu v důvěryhodné síti. HTTP posílá heslo nešifrovaně. Při nastavení se data pouze čtou.",
+        "data": {
+          "host": "Adresa donglu",
+          "password": "Registrační číslo donglu"
+        },
+        "data_description": {
+          "password": "SN donglu najdete na jeho štítku nebo v SolaXCloud. Pokud jste místní heslo změnili, zadejte nové heslo."
+        }
+      },
+      "ev_tcp": {
+        "title": "SolaX EV Charger – Modbus TCP",
+        "data": {
+          "host": "Adresa",
+          "port": "Port",
+          "unit": "Modbus adresa (unit ID)"
+        }
+      },
+      "ev_usb": {
+        "title": "SolaX EV Charger – USB RS485",
+        "description": "Použijte volný port RS485 bez dalšího masteru. Parametry musí odpovídat wallboxu.",
+        "data": {
+          "device": "Sériový port",
+          "baudrate": "Rychlost (baud)",
+          "parity": "Parita",
+          "stopbits": "Stop bity",
+          "unit": "Modbus adresa (unit ID)"
+        }
+      },
+      "network": {
+        "title": "Připojení po síti",
         "description": "Hodnoty se ověřují dříve, než se dostanou do Home Assistantu, takže špičky, propady a poškozené rámce nekončí ve statistikách. Se střídačem má komunikovat vždy jen jeden Modbus klient.",
         "data": {
           "host": "Adresa",
@@ -21,7 +67,36 @@
           "phases": "Použije se jen při ruční volbě generace."
         }
       },
+      "usb": {
+        "title": "USB převodník RS485",
+        "description": "Svorky A a B převodníku vedou na RS485 střídače (port COM, piny podle návodu ke střídači: A na A, B na B; když střídač neodpovídá, A a B prohoďte). Na lince RS485 smí být jen jeden Modbus master: odpojte další převodník nebo zařízení, které se střídače také ptá.",
+        "data": {
+          "device": "Sériový port",
+          "baudrate": "Rychlost (baud)",
+          "parity": "Parita",
+          "stopbits": "Stop bity",
+          "unit": "Modbus adresa (unit ID)",
+          "generation": "Generace střídače",
+          "phases": "Fáze"
+        },
+        "data_description": {
+          "device": "Vyberte převodník; cesta /dev/serial/by-id/… se po restartu nemění. Cestu lze i napsat.",
+          "baudrate": "19200 pro Gen4 a novější, 9600 pro Gen2/Gen3 (ověřte v nastavení RS485 střídače).",
+          "parity": "SolaX používá žádnou (8N1).",
+          "stopbits": "SolaX používá 1.",
+          "unit": "Modbus adresa střídače (1, pokud nebyla na střídači změněna).",
+          "generation": "Ponechte automatickou detekci; model se pozná podle sériového čísla.",
+          "phases": "Použije se jen při ruční volbě generace."
+        }
+      },
       "reconfigure": {
+        "title": "Změna připojení",
+        "menu_options": {
+          "reconfigure_network": "Síť: dongle nebo převodník RS485 na Ethernet",
+          "reconfigure_usb": "USB převodník RS485"
+        }
+      },
+      "reconfigure_network": {
         "title": "Změna připojení",
         "data": {
           "host": "Adresa",
@@ -35,6 +110,28 @@
           "host": "IP adresa nebo název Pocket WiFi/LAN donglu nebo převodníku RS485 na Ethernet.",
           "port": "Obvykle 502.",
           "framing": "Modbus TCP pro dongle; RTU přes TCP pro transparentní převodník RS485.",
+          "unit": "Modbus adresa střídače (1, pokud nebyla na střídači změněna).",
+          "generation": "Ponechte automatickou detekci; model se pozná podle sériového čísla.",
+          "phases": "Použije se jen při ruční volbě generace."
+        }
+      },
+      "reconfigure_usb": {
+        "title": "Změna připojení",
+        "description": "Svorky A a B převodníku vedou na RS485 střídače (port COM, piny podle návodu ke střídači: A na A, B na B; když střídač neodpovídá, A a B prohoďte). Na lince RS485 smí být jen jeden Modbus master: odpojte další převodník nebo zařízení, které se střídače také ptá.",
+        "data": {
+          "device": "Sériový port",
+          "baudrate": "Rychlost (baud)",
+          "parity": "Parita",
+          "stopbits": "Stop bity",
+          "unit": "Modbus adresa (unit ID)",
+          "generation": "Generace střídače",
+          "phases": "Fáze"
+        },
+        "data_description": {
+          "device": "Vyberte převodník; cesta /dev/serial/by-id/… se po restartu nemění. Cestu lze i napsat.",
+          "baudrate": "19200 pro Gen4 a novější, 9600 pro Gen2/Gen3 (ověřte v nastavení RS485 střídače).",
+          "parity": "SolaX používá žádnou (8N1).",
+          "stopbits": "SolaX používá 1.",
           "unit": "Modbus adresa střídače (1, pokud nebyla na střídači změněna).",
           "generation": "Ponechte automatickou detekci; model se pozná podle sériového čísla.",
           "phases": "Použije se jen při ruční volbě generace."
@@ -54,19 +151,33 @@
       }
     },
     "error": {
-      "cannot_connect": "Nelze se připojit ke střídači. Zkontrolujte adresu, port, rámcování a unit ID a že není připojený jiný Modbus klient.",
+      "invalid_auth": "Dongle odmítl heslo. Zkontrolujte registrační číslo donglu.",
+      "unsupported_charger": "Neznámý wallbox, nepodporovaný firmware nebo chybějící místní API. Ověřte model a typ připojení.",
+      "charger_unreachable": "Wallbox není dostupný. Zkontrolujte adresu, port a parametry připojení.",
+      "cannot_connect": "Nelze se připojit ke střídači. Zkontrolujte adresu, port, rámcování a unit ID (USB: sériový port, rychlost, vodiče A/B a že na lince není jiný Modbus master) a že není připojený jiný Modbus klient.",
       "unsupported_model": "Střídač odpověděl, ale jeho sériové číslo patří modelu, který tato integrace nepodporuje (síťové střídače bez baterie mají jinou mapu registrů). Generaci volte ručně, jen pokud si jste jistí.",
       "unknown": "Neočekávaná chyba.",
       "legacy_entry_loaded": "Nejdřív zakažte záznam SolaX Modbus; stále komunikuje se střídačem."
     },
     "abort": {
-      "already_configured": "Tento střídač už je nastavený.",
+      "already_configured": "Toto zařízení už je nastavené.",
       "reconfigure_successful": "Připojení bylo změněno.",
-      "unique_id_mismatch": "Na této adrese odpovídá jiný střídač."
+      "unique_id_mismatch": "Na této adrese odpovídá jiné zařízení."
     }
   },
   "options": {
     "step": {
+      "ev_charger": {
+        "title": "Možnosti wallboxu",
+        "data": {
+          "scan_interval": "Interval čtení",
+          "timeout": "Časový limit dotazu",
+          "controls_enabled": "Povolit ovládání wallboxu"
+        },
+        "data_description": {
+          "controls_enabled": "Experimentální. Povolí změny režimu a limitu proudu pro Fast. Přepínač spouští režim Green. Zapněte jen se souhlasem majitele."
+        }
+      },
       "init": {
         "title": "Možnosti SolaX Hybrid Modbus",
         "data": {
@@ -108,6 +219,13 @@
         "rtu_over_tcp": "RTU přes TCP (transparentní převodník)"
       }
     },
+    "parity": {
+      "options": {
+        "none": "Žádná",
+        "even": "Sudá",
+        "odd": "Lichá"
+      }
+    },
     "generation": {
       "options": {
         "auto": "Automaticky",
@@ -134,6 +252,63 @@
   },
   "entity": {
     "sensor": {
+      "evc_status": {
+        "name": "Stav nabíjení",
+        "state": {
+          "available": "K dispozici",
+          "preparing": "Příprava",
+          "charging": "Nabíjení",
+          "finishing": "Dokončování",
+          "faulted": "Porucha",
+          "out_of_service": "Mimo provoz",
+          "reserved": "Rezervováno",
+          "suspended_ev": "Pozastaveno vozidlem",
+          "suspended_evse": "Pozastaveno wallboxem",
+          "updating": "Aktualizace",
+          "card_activation": "Aktivace kartou",
+          "start_delay": "Odložený start",
+          "paused": "Pozastaveno",
+          "stopping": "Zastavování",
+          "occupied": "Obsazeno",
+          "waiting": "Čekání na odpověď",
+          "discharging": "Vybíjení",
+          "phase_switching": "Přepínání fází",
+          "unknown": "Neznámý"
+        }
+      },
+      "evc_mode": {
+        "name": "Režim nabíjení",
+        "state": {
+          "stop": "Stop",
+          "fast": "Fast",
+          "eco": "ECO",
+          "green": "Green",
+          "unknown": "Neznámý"
+        }
+      },
+      "evc_fault": {
+        "name": "Porucha wallboxu",
+        "state": {
+          "clear": "Bez hlášené poruchy",
+          "fault": "Porucha",
+          "unknown": "Neznámý"
+        }
+      },
+      "evc_fault_code": {
+        "name": "Kód poruchy"
+      },
+      "evc_temperature": {
+        "name": "Teplota desky"
+      },
+      "evc_power": {
+        "name": "Nabíjecí výkon"
+      },
+      "evc_energy_session": {
+        "name": "Energie nabíjecí relace"
+      },
+      "evc_energy_total": {
+        "name": "Energie nabíjení celkem"
+      },
       "inverter_voltage": {
         "name": "Napětí střídače"
       },
@@ -476,9 +651,39 @@
       },
       "grid_voltage_l3": {
         "name": "Napětí sítě L3 (elektroměr)"
+      },
+      "evc_voltage_l1": {
+        "name": "Napětí L1"
+      },
+      "evc_current_l1": {
+        "name": "Nabíjecí proud L1"
+      },
+      "evc_power_l1": {
+        "name": "Nabíjecí výkon L1"
+      },
+      "evc_voltage_l2": {
+        "name": "Napětí L2"
+      },
+      "evc_current_l2": {
+        "name": "Nabíjecí proud L2"
+      },
+      "evc_power_l2": {
+        "name": "Nabíjecí výkon L2"
+      },
+      "evc_voltage_l3": {
+        "name": "Napětí L3"
+      },
+      "evc_current_l3": {
+        "name": "Nabíjecí proud L3"
+      },
+      "evc_power_l3": {
+        "name": "Nabíjecí výkon L3"
       }
     },
     "number": {
+      "evc_current_limit": {
+        "name": "Limit proudu v režimu Fast"
+      },
       "battery_charge_max_current": {
         "name": "Max. nabíjecí proud baterie"
       },
@@ -517,9 +722,21 @@
       },
       "remote_control_duration": {
         "name": "Doba dálkového řízení"
+      },
+      "remote_control_lease": {
+        "name": "Platnost dálkového řízení bez obnovy"
       }
     },
     "select": {
+      "evc_mode": {
+        "name": "Režim nabíjení",
+        "state": {
+          "stop": "Stop",
+          "fast": "Fast",
+          "eco": "ECO",
+          "green": "Green"
+        }
+      },
       "charger_use_mode": {
         "name": "Pracovní režim",
         "state": {
@@ -564,11 +781,16 @@
           "power_control": "Výkon střídače",
           "battery_control": "Výkon baterie",
           "grid_control": "Výkon sítě",
-          "self_use": "Nulový odběr ze sítě"
+          "self_use": "Nulový odběr ze sítě",
+          "battery_hold": "Držet baterii (bez vybíjení)",
+          "battery_discharge": "Výkon vybíjení baterie"
         }
       }
     },
     "switch": {
+      "evc_charging": {
+        "name": "Povolit nabíjení (start v režimu Green)"
+      },
       "selfuse_night_charge_enable": {
         "name": "Vlastní spotřeba: nabíjení ze sítě"
       },
@@ -626,6 +848,15 @@
     }
   },
   "exceptions": {
+    "evc_disabled": {
+      "message": "Ovládání wallboxu je vypnuté."
+    },
+    "evc_unconfirmed": {
+      "message": "Nastavení se nepodařilo ověřit. Před dalším pokusem zkontrolujte wallbox."
+    },
+    "evc_limit": {
+      "message": "Příliš mnoho změn za poslední hodinu. Zastavení je stále dostupné."
+    },
     "write_failed": {
       "message": "Zápis {entity} do střídače selhal: {error}"
     },

@@ -22,6 +22,15 @@ from ..sim.solax_sim import SolaxSimulator
 from .conftest import NOON, FakeClient, entry_data, poll
 
 
+async def test_frequent_polls_do_not_postpone_saving_forever(hass, ready, freezer, hass_storage):
+    coordinator = ready.runtime_data.coordinator
+    await poll(hass, freezer, times=5)
+    saved = hass_storage[coordinator._store.key]["data"]
+    assert saved["keys"]["total_yield"]["value"] is not None
+    await poll(hass, freezer, times=8)
+    assert hass_storage[coordinator._store.key]["data"]["saved_at"] > saved["saved_at"]
+
+
 async def test_setup_creates_device_and_sensors(
     hass: HomeAssistant, setup_integration: MockConfigEntry, sim: SolaxSimulator
 ) -> None:
@@ -89,7 +98,7 @@ async def test_outage_holds_values_through_grace_then_unavailable(
     # Counters keep their last value.
     assert hass.states.get(energy).state != STATE_UNAVAILABLE
     FakeClient.offline = False
-    await poll(hass, freezer, 1)
+    await poll(hass, freezer, 7)  # the backed-off poll comes within 60 s
     assert hass.states.get(power).state != STATE_UNAVAILABLE
 
 
@@ -100,6 +109,27 @@ async def test_setup_retries_when_the_inverter_does_not_answer(
     mock_config_entry.add_to_hass(hass)
     await hass.config_entries.async_setup(mock_config_entry.entry_id)
     assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_polling_backs_off_during_an_outage_and_recovers(
+    hass: HomeAssistant, ready: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    coordinator = ready.runtime_data.coordinator
+    FakeClient.offline = True
+    intervals = []
+    for _ in range(7):
+        await coordinator.async_refresh()
+        intervals.append(coordinator.update_interval.total_seconds())
+    assert intervals == [10, 10, 10, 20, 40, 60, 60]
+    # The scheduled poll really waits for the longer interval.
+    requests = FakeClient.instances[-1].stats.requests
+    await poll(hass, freezer, times=4)
+    assert FakeClient.instances[-1].stats.requests == requests
+    FakeClient.offline = False
+    await poll(hass, freezer, times=3)
+    assert coordinator.last_update_success
+    assert coordinator.failed_polls == 0
+    assert coordinator.update_interval.total_seconds() == 10
 
 
 async def test_other_inverter_at_the_address_is_not_set_up(

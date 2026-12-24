@@ -212,6 +212,7 @@ def test_empty_snapshot() -> None:
     snap = make_validator().snapshot()
     assert snap == {
         "version": 1,
+        "ac_current_rule": 2,
         "saved_at": None,
         "keys": {},
         "stats": {
@@ -224,3 +225,14 @@ def test_empty_snapshot() -> None:
             "last_rejection_at": None,
         },
     }
+
+
+def test_upgrade_retries_only_the_revised_current_checks_once() -> None:
+    validator = make_validator()
+    old = {"ac2_current": "old idle threshold", "meter_phase_sum": "unsupported"}
+    validator.restore({"version": 1, "stats": {"disabled_checks": old}}, T0)
+    assert validator.stats.disabled_checks == {"meter_phase_sum": "unsupported"}
+    validator.stats.disabled_checks["ac2_current"] = "still unsupported"
+    restored = make_validator()
+    restored.restore(validator.snapshot(), T0)
+    assert restored.stats.disabled_checks == validator.stats.disabled_checks
