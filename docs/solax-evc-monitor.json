@@ -9,7 +9,7 @@
     "origin": "hacs",
     "source": "https://github.com/Developer089/solax-modbus-ha",
     "integration_versions": [
-      "0.1.2"
+      "0.2.0"
     ],
     "transport": "local",
     "hardware_validation": "pending"

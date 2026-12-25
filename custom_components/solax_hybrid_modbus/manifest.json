@@ -9,5 +9,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/Developer089/solax-modbus-ha/issues",
   "requirements": ["serialx>=1.7.0"],
-  "version": "0.1.2"
+  "version": "0.2.0"
 }

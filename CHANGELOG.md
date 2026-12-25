@@ -1,6 +1,6 @@
 # Changelog
 
-## Neuvolněno / Unreleased — 0.2.0 planned
+## 0.2.0 — 2026-12-25
 
 - Add SolaX EV Charger entries with automatic model detection, local dongle HTTP, Modbus TCP and USB RS485. The existing inverter entries keep their settings.
 - Add charging, phase, energy, temperature, fault and heartbeat sensors, English and Czech setup, redacted diagnostics and an example SolarML measurement profile.
