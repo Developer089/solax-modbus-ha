@@ -260,6 +260,12 @@ TEXT = {
             "data": {"host": "Dongle address", "password": "Dongle registration number"},
             "data_description": {"password": "Find the dongle SN on its label or in SolaXCloud. If changed, enter the local password."},
         },
+        "reauth": {
+            "title": "New password of the EV charger dongle",
+            "description": "The dongle rejected the stored password, so the charger is not being read. Enter the current local password.",
+            "data": {"password": "Dongle password"},
+            "data_description": {"password": "The dongle registration number, unless the local password was changed."},
+        },
         "ev_options": {
             "title": "EV charger options",
             "data": {"scan_interval": "Polling interval", "timeout": "Request timeout", "controls_enabled": "Enable charger controls"},
@@ -311,6 +317,7 @@ TEXT = {
         "abort": {
             "already_configured": "This device is already configured.",
             "reconfigure_successful": "The connection was changed.",
+            "reauth_successful": "The new password was saved.",
             "unique_id_mismatch": "Another device answers at this address.",
         },
         "options_title": "SolaX Hybrid Modbus options",
@@ -383,6 +390,12 @@ TEXT = {
             "data": {"host": "Adresa donglu", "password": "Registrační číslo donglu"},
             "data_description": {"password": "SN donglu najdete na jeho štítku nebo v SolaXCloud. Pokud jste místní heslo změnili, zadejte nové heslo."},
         },
+        "reauth": {
+            "title": "Nové heslo donglu wallboxu",
+            "description": "Dongle odmítl uložené heslo, proto se wallbox nečte. Zadejte platné místní heslo.",
+            "data": {"password": "Heslo donglu"},
+            "data_description": {"password": "Registrační číslo donglu, pokud jste místní heslo nezměnili."},
+        },
         "ev_options": {
             "title": "Možnosti wallboxu",
             "data": {"scan_interval": "Interval čtení", "timeout": "Časový limit dotazu", "controls_enabled": "Povolit ovládání wallboxu"},
@@ -434,6 +447,7 @@ TEXT = {
         "abort": {
             "already_configured": "Toto zařízení už je nastavené.",
             "reconfigure_successful": "Připojení bylo změněno.",
+            "reauth_successful": "Nové heslo bylo uloženo.",
             "unique_id_mismatch": "Na této adrese odpovídá jiné zařízení.",
         },
         "options_title": "Možnosti SolaX Hybrid Modbus",
@@ -513,6 +527,7 @@ def build(lang: str) -> dict:
                     },
                 },
                 "ev_http": t["ev_charger"],
+                "reauth_confirm": t["reauth"],
                 "ev_tcp": {
                     "title": "SolaX EV Charger – Modbus TCP",
                     "data": {k: t["conn_data"][k] for k in ("host", "port", "unit")},

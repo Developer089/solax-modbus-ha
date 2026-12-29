@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import time as dtime
+from unittest.mock import patch
 
 import pytest
 
@@ -208,6 +209,85 @@ async def test_remote_control_is_repeated_before_it_expires(
     )
     assert sim.writes[-1][0] == 0x7C and sim.writes[-1][1][0] == 0
     assert sim.input[0x100] == 0
+
+
+async def _remote(hass: HomeAssistant, sim: SolaxSimulator, key: str, value: object) -> None:
+    domain = "select" if key == "remote_control_mode" else "number"
+    service, field = ("select_option", "option") if domain == "select" else ("set_value", "value")
+    await hass.services.async_call(
+        domain, service, {"entity_id": _entity(hass, domain, sim.serial, key), field: value},
+        blocking=True,
+    )
+
+
+@pytest.mark.parametrize("fault", ["reject_writes", "ignore_writes"])
+async def test_mode_that_failed_to_start_is_not_started_later(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator, freezer, fault: str
+) -> None:
+    """A forced discharge reported as failed must not begin with the next tick."""
+    await _remote(hass, sim, "remote_control_target_power", 2000)
+    setattr(sim, fault, {0x7C})
+    with pytest.raises(HomeAssistantError):
+        await _remote(hass, sim, "remote_control_mode", "battery_discharge")
+    mode = _entity(hass, "select", sim.serial, "remote_control_mode")
+    assert hass.states.get(mode).state == "disabled"
+    # A command the inverter took without confirming it is withdrawn.
+    assert [regs[0] for _, regs in sim.writes] == ([] if fault == "reject_writes" else [1, 0])
+    setattr(sim, fault, set())
+    sent = len(sim.writes)
+    await poll(hass, freezer, 6, seconds=5)
+    assert len(sim.writes) == sent
+    assert sim.input.get(0x100, 0) == 0
+
+
+async def test_mode_with_a_missing_input_is_not_started_later(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator, freezer
+) -> None:
+    controls = ready.runtime_data.controls
+    with (
+        patch.object(controls.coordinator, "is_value_available", return_value=False),
+        pytest.raises(HomeAssistantError),
+    ):
+        await _remote(hass, sim, "remote_control_mode", "grid_control")
+    await poll(hass, freezer, 6, seconds=5)
+    assert controls.remote_mode == "disabled"
+    assert sim.writes == []
+
+
+async def test_failed_change_keeps_the_running_mode(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator, freezer
+) -> None:
+    await _remote(hass, sim, "remote_control_target_power", 1000)
+    await _remote(hass, sim, "remote_control_mode", "power_control")
+    running = sim.writes[-1]
+    sim.reject_writes = {0x7C}
+    for key, value in (
+        ("remote_control_target_power", 3000),
+        ("remote_control_duration", 600),
+        ("remote_control_mode", "battery_discharge"),
+    ):
+        with pytest.raises(HomeAssistantError):
+            await _remote(hass, sim, key, value)
+    sim.reject_writes = set()
+    sent = len(sim.writes)
+    await poll(hass, freezer, 2, seconds=5)
+    assert len(sim.writes) > sent
+    assert all(write == running for write in sim.writes[sent:])
+    controls = ready.runtime_data.controls
+    assert (controls.remote_mode, controls.remote_target_w) == ("power_control", 1000)
+
+
+async def test_failed_stop_does_not_repeat_the_old_command(
+    hass: HomeAssistant, ready: MockConfigEntry, sim: SolaxSimulator, freezer
+) -> None:
+    await _remote(hass, sim, "remote_control_mode", "power_control")
+    sim.reject_writes = {0x7C}
+    with pytest.raises(HomeAssistantError):
+        await _remote(hass, sim, "remote_control_mode", "disabled")
+    sim.reject_writes = set()
+    sent = len(sim.writes)
+    await poll(hass, freezer, 6, seconds=5)
+    assert len(sim.writes) == sent
 
 
 async def test_remote_control_is_disabled_on_unload(

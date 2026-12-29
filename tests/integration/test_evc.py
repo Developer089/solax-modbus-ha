@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from aiohttp import web
 from homeassistant.components.diagnostics import REDACTED
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PASSWORD
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -80,11 +81,12 @@ class Dongle:
         self.status = 200
         self.ignore = False
         self.delay = 0
+        self.password = SECRET
 
     async def handle(self, request):
         assert request.path_qs == "/"
         args = await request.post()
-        assert args["pwd"] == SECRET
+        assert args["pwd"] == self.password or self.status != 200
         operation = args["optType"]
         self.calls.append(operation)
         if self.delay:
@@ -299,6 +301,50 @@ async def test_reconfigure_never_prefills_secret_or_accepts_another_charger(hass
     )
     assert result["reason"] == "unique_id_mismatch"
     assert not dongle.writes
+
+
+async def test_rejected_password_stops_polling_and_asks_for_a_new_one(
+    hass, dongle, freezer, caplog
+):
+    from .conftest import poll
+
+    entry = (await submit(hass, dongle))["result"]
+    dongle.status = 401
+    await refresh(hass, entry.runtime_data)
+    assert not entry.runtime_data.last_update_success
+    (flow,) = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert (flow["context"]["source"], flow["step_id"]) == ("reauth", "reauth_confirm")
+    calls = len(dongle.calls)
+    await poll(hass, freezer, times=6)
+    assert len(dongle.calls) == calls  # the rejected password is not sent again
+
+    configure = hass.config_entries.flow.async_configure
+    form = await configure(flow["flow_id"], {CONF_PASSWORD: SECRET})
+    assert form["errors"] == {"base": "invalid_auth"}
+    assert SECRET not in str(form["data_schema"].schema)
+    dongle.status = 200
+    dongle.password = "new&password"
+    result = await configure(flow["flow_id"], {CONF_PASSWORD: dongle.password})
+    await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert entry.data == {**entry.data, CONF_HOST: dongle.host, CONF_PASSWORD: dongle.password}
+    assert entry.runtime_data.last_update_success
+    assert SECRET not in caplog.text and dongle.password not in caplog.text
+
+
+async def test_password_rejected_during_setup_asks_for_a_new_one(hass, dongle):
+    entry = (await submit(hass, dongle))["result"]
+    dongle.status = 403
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    (flow,) = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    dongle.status = 200
+    dongle.info[2] = "C3110OTHER"
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {CONF_PASSWORD: SECRET}
+    )
+    assert result["reason"] == "unique_id_mismatch"
 
 
 async def test_missing_current_setting_and_rate_limit(hass, dongle):

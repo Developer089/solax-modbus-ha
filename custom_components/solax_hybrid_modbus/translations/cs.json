@@ -28,6 +28,16 @@
           "password": "SN donglu najdete na jeho štítku nebo v SolaXCloud. Pokud jste místní heslo změnili, zadejte nové heslo."
         }
       },
+      "reauth_confirm": {
+        "title": "Nové heslo donglu wallboxu",
+        "description": "Dongle odmítl uložené heslo, proto se wallbox nečte. Zadejte platné místní heslo.",
+        "data": {
+          "password": "Heslo donglu"
+        },
+        "data_description": {
+          "password": "Registrační číslo donglu, pokud jste místní heslo nezměnili."
+        }
+      },
       "ev_tcp": {
         "title": "SolaX EV Charger – Modbus TCP",
         "data": {
@@ -162,6 +172,7 @@
     "abort": {
       "already_configured": "Toto zařízení už je nastavené.",
       "reconfigure_successful": "Připojení bylo změněno.",
+      "reauth_successful": "Nové heslo bylo uloženo.",
       "unique_id_mismatch": "Na této adrese odpovídá jiné zařízení."
     }
   },
