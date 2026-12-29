@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 — 2026-12-29
 
 - **Fix: a rejected password of the EV charger dongle is reported as such.** The integration stops polling and Home Assistant asks for the new password. Before, the stored password was sent again on every poll and only a general read error was shown.
 - **Fix: a remote-control mode that failed to start no longer starts a few seconds later.** The new mode, target and duration are kept only after the inverter confirmed the command. If it fails, the previous values stay and the failed command is withdrawn. A failed switch to *disabled* still stops the repeating, so the inverter falls back to its own work mode when the duration runs out.
