@@ -12,7 +12,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -35,6 +35,7 @@ from .evc import (
     Charger,
     ChargerClient,
     ChargerError,
+    InvalidAuth,
     UnsupportedCharger,
     charger_measurements,
 )
@@ -153,11 +154,16 @@ class ChargerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _, self.charger, values = initial
                 else:
                     values = await self._live()
+            except InvalidAuth:
+                # Ask for the new password; polling stops until it is entered.
+                if self.validator is not None:
+                    self.validator.on_comm_failure(dt_util.utcnow())
+                raise ConfigEntryAuthFailed("The EV charger dongle rejected the password") from None
             except ChargerError:
                 if self.validator is not None:
                     self.validator.on_comm_failure(dt_util.utcnow())
                 raise UpdateFailed(
-                    "Cannot read EV charger. Check connection, password and firmware."
+                    "Cannot read EV charger. Check connection and firmware."
                 ) from None
             now = dt_util.utcnow()
             validator = self._validator(now)

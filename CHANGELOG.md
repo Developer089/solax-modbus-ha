@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fix: a rejected password of the EV charger dongle is reported as such.** The integration stops polling and Home Assistant asks for the new password. Before, the stored password was sent again on every poll and only a general read error was shown.
+- **Fix: a remote-control mode that failed to start no longer starts a few seconds later.** The new mode, target and duration are kept only after the inverter confirmed the command. If it fails, the previous values stay and the failed command is withdrawn. A failed switch to *disabled* still stops the repeating, so the inverter falls back to its own work mode when the duration runs out.
+
 ## 0.2.0 — 2026-12-25
 
 - Add SolaX EV Charger entries with automatic model detection, local dongle HTTP, Modbus TCP and USB RS485. The existing inverter entries keep their settings.

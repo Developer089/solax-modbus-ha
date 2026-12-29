@@ -28,6 +28,16 @@
           "password": "Find the dongle SN on its label or in SolaXCloud. If changed, enter the local password."
         }
       },
+      "reauth_confirm": {
+        "title": "New password of the EV charger dongle",
+        "description": "The dongle rejected the stored password, so the charger is not being read. Enter the current local password.",
+        "data": {
+          "password": "Dongle password"
+        },
+        "data_description": {
+          "password": "The dongle registration number, unless the local password was changed."
+        }
+      },
       "ev_tcp": {
         "title": "SolaX EV Charger – Modbus TCP",
         "data": {
@@ -162,6 +172,7 @@
     "abort": {
       "already_configured": "This device is already configured.",
       "reconfigure_successful": "The connection was changed.",
+      "reauth_successful": "The new password was saved.",
       "unique_id_mismatch": "Another device answers at this address."
     }
   },

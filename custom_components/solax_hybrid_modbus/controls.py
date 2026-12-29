@@ -89,6 +89,8 @@ class SolaxControls:
         self.remote_error: str | None = None
         self.remote_lease_s: int = 0
         self.remote_renewed_at: float = time.monotonic()
+        # One change or keepalive at a time; always taken before ``lock``.
+        self._remote_lock = asyncio.Lock()
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -104,13 +106,14 @@ class SolaxControls:
         if self._unsub is not None:
             self._unsub()
             self._unsub = None
-        if self.remote_mode != MODE_DISABLED:
-            self.remote_mode = MODE_DISABLED
-            try:
-                async with self.lock:
-                    await self.inverter.write_remote(DISABLE)
-            except ModbusError:
-                _LOGGER.debug("Could not disable remote control on unload")
+        async with self._remote_lock:
+            if self.remote_mode != MODE_DISABLED:
+                self.remote_mode = MODE_DISABLED
+                try:
+                    async with self.lock:
+                        await self.inverter.write_remote(DISABLE)
+                except ModbusError:
+                    _LOGGER.debug("Could not disable remote control on unload")
 
     @callback
     def add_listener(self, update: Callable[[], None]) -> Callable[[], None]:
@@ -129,10 +132,11 @@ class SolaxControls:
             update()
 
     async def _async_tick(self, now: datetime) -> None:
-        if self.lock.locked():
+        if self.lock.locked() or self._remote_lock.locked():
             return
-        if self.remote_mode != MODE_DISABLED:
-            await self._async_remote_keepalive()
+        async with self._remote_lock:
+            if self.remote_mode != MODE_DISABLED:
+                await self._async_remote_keepalive()
         if self.last_read is None or now - self.last_read >= SETTINGS_REFRESH_INTERVAL:
             await self.async_refresh_settings()
 
@@ -283,31 +287,62 @@ class SolaxControls:
     ) -> None:
         """Change the remote-control parameters and apply them at once.
 
-        Every call renews the lease, also with unchanged values.
+        Every call renews the lease, also with unchanged values. When a call
+        raises, the previous mode, target and duration stay in force, so the
+        keepalive never repeats a command that was reported as failed. Only
+        "disabled" is kept even then: a failed stop must not go on repeating
+        the old command, and the inverter falls back after ``duration``.
         """
+        async with self._remote_lock:
+            try:
+                await self._async_set_remote(mode, target_w, duration_s, lease_s)
+            finally:
+                self._notify()
+
+    async def _async_set_remote(
+        self, mode: str | None, target_w: float | None,
+        duration_s: int | None, lease_s: int | None,
+    ) -> None:
         self.remote_renewed_at = time.monotonic()
         if lease_s is not None:
             self.remote_lease_s = int(lease_s)
             if mode is None and target_w is None and duration_s is None:
-                self._notify()
                 return  # a renewal: nothing to write
-        if mode is not None:
-            self.remote_mode = mode
-        if target_w is not None:
-            self.remote_target_w = float(target_w)
-        if duration_s is not None:
-            self.remote_duration_s = int(duration_s)
+        new_mode = self.remote_mode if mode is None else mode
+        new_target_w = self.remote_target_w if target_w is None else float(target_w)
+        new_duration_s = self.remote_duration_s if duration_s is None else int(duration_s)
+        if new_mode != MODE_DISABLED:
+            command = self._remote_command(
+                new_mode, new_target_w, new_duration_s, raise_missing=True
+            )
+            previous = self.remote_last_command
+            try:
+                await self._send_remote(command, verify=True)
+            except HomeAssistantError:
+                await self._async_undo_remote(previous)
+                raise
+        self.remote_mode = new_mode
+        self.remote_target_w = new_target_w
+        self.remote_duration_s = new_duration_s
         self.remote_error = None
-        if mode == MODE_DISABLED or (mode is None and self.remote_mode == MODE_DISABLED):
-            if mode == MODE_DISABLED:
-                await self._send_remote(DISABLE, verify=True)
-            self._notify()
-            return
-        command = self._remote_command(raise_missing=True)
-        await self._send_remote(command, verify=True)
-        self._notify()
+        if mode == MODE_DISABLED:
+            await self._send_remote(DISABLE, verify=True)
 
-    def _remote_command(self, raise_missing: bool = False) -> RemoteCommand:
+    async def _async_undo_remote(self, previous: RemoteCommand | None) -> None:
+        """Withdraw a command that failed: the inverter may have taken it anyway."""
+        if self.remote_mode != MODE_DISABLED:
+            self.remote_last_command = previous
+            self.remote_last_sent = 0.0  # the next tick repeats the previous mode
+            return
+        try:
+            await self._send_remote(DISABLE, verify=False)
+        except HomeAssistantError as err:
+            self.remote_last_command = None
+            _LOGGER.debug("Could not withdraw a failed remote-control command: %s", err)
+
+    def _remote_command(
+        self, mode: str, target_w: float, duration_s: int, raise_missing: bool = False
+    ) -> RemoteCommand:
         # Only current values: the coordinator keeps its last data on failures.
         values = {
             key: value
@@ -316,7 +351,7 @@ class SolaxControls:
         }
         try:
             power = compute_active_power(
-                self.remote_mode, self.remote_target_w, values, self._limit_w(),
+                mode, target_w, values, self._limit_w(),
                 has_pv=bool(self.inverter.model and self.inverter.model.kind == "hybrid"),
             )
         except MissingInput as err:
@@ -327,7 +362,7 @@ class SolaxControls:
                 ) from err
             raise
         self.remote_inputs_ok_at = time.monotonic()
-        return RemoteCommand(True, power, self.remote_duration_s)
+        return RemoteCommand(True, power, duration_s)
 
     def _refresh_due(self) -> bool:
         elapsed = time.monotonic() - self.remote_last_sent
@@ -359,7 +394,9 @@ class SolaxControls:
             return
         command: RemoteCommand | None
         try:
-            command = self._remote_command()
+            command = self._remote_command(
+                self.remote_mode, self.remote_target_w, self.remote_duration_s
+            )
         except MissingInput as err:
             stale = time.monotonic() - self.remote_inputs_ok_at
             if mode_needs_inputs(self.remote_mode) and stale > INPUT_GRACE_S:

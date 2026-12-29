@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import logging
 import time
 from typing import Any
@@ -79,7 +80,7 @@ from .const import (
     PHASE_CHOICES,
     STRICTNESS_LEVELS,
 )
-from .evc import ChargerClient, ChargerError, InvalidAuth, UnsupportedCharger
+from .evc import Charger, ChargerClient, ChargerError, InvalidAuth, UnsupportedCharger
 from .evc_modbus import ChargerModbus
 from .inverter import SolaxInverter
 from .legacy import LEGACY_DOMAIN, legacy_host, legacy_hub_name, legacy_serial_port
@@ -111,6 +112,11 @@ PARITY_OPTIONS = {"none": "N", "even": "E", "odd": "O"}
 CONNECTION_KEYS = (
     CONF_HOST, CONF_PORT, CONF_DEVICE, CONF_BAUDRATE, CONF_PARITY, CONF_STOPBITS,
     CONF_FRAMING, CONF_UNIT, CONF_GENERATION, CONF_PHASES,
+)
+
+
+PASSWORD_SELECTOR = selector.TextSelector(
+    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
 )
 
 
@@ -352,6 +358,7 @@ class SolaxConfigFlow(ConfigFlow, domain=DOMAIN):
     _data: dict[str, Any]
     _title: str
     _supports_controls: bool = False
+    _charger_values: dict[str, Any]
 
     @staticmethod
     @callback
@@ -395,6 +402,59 @@ class SolaxConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_ev_usb(self, user_input: dict | None = None) -> ConfigFlowResult:
         return await self._charger_connection("ev_usb", user_input)
 
+    async def _async_try_charger(
+        self, data: dict[str, Any], entry: ConfigEntry | None = None
+    ) -> tuple[Charger | None, dict[str, str]]:
+        """Read the charger once; return it, or the error for the form.
+
+        An existing entry is read with its own request timeout.
+        """
+        try:
+            if CONF_FRAMING not in data and not data[CONF_PASSWORD]:
+                raise InvalidAuth
+            client = build_charger(self.hass, data, entry.options if entry else {})
+            try:
+                charger, self._charger_values = await client.read()
+            finally:
+                await client.close()
+        except InvalidAuth:
+            return None, {"base": "invalid_auth"}
+        except UnsupportedCharger:
+            return None, {"base": "unsupported_charger"}
+        except ChargerError:
+            return None, {"base": "charger_unreachable"}
+        return charger, {}
+
+    def _keep_charger_sample(self, charger: Charger) -> None:
+        """Reuse the connection test for first refresh. No second POST on setup."""
+        self.hass.data.setdefault(EVC_SAMPLES, {})[charger.uid] = (
+            time.monotonic(), charger, self._charger_values
+        )
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        """Ask for a new password after the charger dongle rejected the stored one."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Check the new password and store it."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {**entry.data, CONF_PASSWORD: user_input[CONF_PASSWORD].strip()}
+            charger, errors = await self._async_try_charger(data, entry)
+            if charger is not None:
+                await self.async_set_unique_id(charger.uid)
+                self._abort_if_unique_id_mismatch(reason="unique_id_mismatch")
+                self._keep_charger_sample(charger)
+                return self.async_update_reload_and_abort(entry, data=data)
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR}),
+            errors=errors,
+        )
+
     async def _charger_connection(self, step: str, user_input: dict | None) -> ConfigFlowResult:
         """Only read live data when adding a charger or changing its connection."""
         entry = self._get_reconfigure_entry() if self.source == "reconfigure" else None
@@ -411,28 +471,14 @@ class SolaxConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 data = {CONF_HOST: user_input[CONF_HOST].strip(), CONF_PASSWORD: user_input[CONF_PASSWORD].strip()}
             data[CONF_DEVICE_TYPE] = EV_CHARGER
-            try:
-                if step == "ev_http" and not data[CONF_PASSWORD]:
-                    raise InvalidAuth
-                client = build_charger(self.hass, data, {})
-                try:
-                    charger, values = await client.read()
-                finally:
-                    await client.close()
-            except InvalidAuth:
-                errors["base"] = "invalid_auth"
-            except UnsupportedCharger:
-                errors["base"] = "unsupported_charger"
-            except ChargerError:
-                errors["base"] = "charger_unreachable"
-            else:
+            charger, errors = await self._async_try_charger(data, entry)
+            if charger is not None:
                 await self.async_set_unique_id(charger.uid)
                 if entry:
                     self._abort_if_unique_id_mismatch(reason="unique_id_mismatch")
                 else:
                     self._abort_if_unique_id_configured()
-                # Reuse the connection test for first refresh. No second POST on setup.
-                self.hass.data.setdefault(EVC_SAMPLES, {})[charger.uid] = (time.monotonic(), charger, values)
+                self._keep_charger_sample(charger)
                 if entry:
                     return self.async_update_reload_and_abort(entry, data=data)
                 return self.async_create_entry(title=f"SolaX {charger.model}", data=data)
@@ -445,9 +491,7 @@ class SolaxConfigFlow(ConfigFlow, domain=DOMAIN):
                 fields[vol.Required(CONF_PORT, default=defaults.get(CONF_PORT, DEFAULT_PORT))] = _number(1, 65535)
                 fields[vol.Required(CONF_UNIT, default=defaults[CONF_UNIT])] = _number(1, 247)
             else:
-                fields[vol.Required(CONF_PASSWORD)] = selector.TextSelector(
-                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
-                )
+                fields[vol.Required(CONF_PASSWORD)] = PASSWORD_SELECTOR
             schema = vol.Schema(fields)
         return self.async_show_form(step_id=step, errors=errors, data_schema=schema)
 
