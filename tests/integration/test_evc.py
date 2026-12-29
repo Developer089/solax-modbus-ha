@@ -324,7 +324,12 @@ async def test_rejected_password_stops_polling_and_asks_for_a_new_one(
     assert SECRET not in str(form["data_schema"].schema)
     dongle.status = 200
     dongle.password = "new&password"
-    result = await configure(flow["flow_id"], {CONF_PASSWORD: dongle.password})
+    hass.config_entries.async_update_entry(entry, options={"timeout": 17})
+    with patch(
+        "custom_components.solax_hybrid_modbus.config_flow.ChargerClient", wraps=ChargerClient
+    ) as client:
+        result = await configure(flow["flow_id"], {CONF_PASSWORD: dongle.password})
+    assert client.call_args.args[-1] == 17  # the timeout from the options
     await hass.async_block_till_done()
     assert result["reason"] == "reauth_successful"
     assert entry.data == {**entry.data, CONF_HOST: dongle.host, CONF_PASSWORD: dongle.password}

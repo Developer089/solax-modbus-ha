@@ -403,13 +403,16 @@ class SolaxConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self._charger_connection("ev_usb", user_input)
 
     async def _async_try_charger(
-        self, data: dict[str, Any]
+        self, data: dict[str, Any], entry: ConfigEntry | None = None
     ) -> tuple[Charger | None, dict[str, str]]:
-        """Read the charger once; return it, or the error for the form."""
+        """Read the charger once; return it, or the error for the form.
+
+        An existing entry is read with its own request timeout.
+        """
         try:
             if CONF_FRAMING not in data and not data[CONF_PASSWORD]:
                 raise InvalidAuth
-            client = build_charger(self.hass, data, {})
+            client = build_charger(self.hass, data, entry.options if entry else {})
             try:
                 charger, self._charger_values = await client.read()
             finally:
@@ -440,7 +443,7 @@ class SolaxConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             data = {**entry.data, CONF_PASSWORD: user_input[CONF_PASSWORD].strip()}
-            charger, errors = await self._async_try_charger(data)
+            charger, errors = await self._async_try_charger(data, entry)
             if charger is not None:
                 await self.async_set_unique_id(charger.uid)
                 self._abort_if_unique_id_mismatch(reason="unique_id_mismatch")
@@ -468,7 +471,7 @@ class SolaxConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 data = {CONF_HOST: user_input[CONF_HOST].strip(), CONF_PASSWORD: user_input[CONF_PASSWORD].strip()}
             data[CONF_DEVICE_TYPE] = EV_CHARGER
-            charger, errors = await self._async_try_charger(data)
+            charger, errors = await self._async_try_charger(data, entry)
             if charger is not None:
                 await self.async_set_unique_id(charger.uid)
                 if entry:
